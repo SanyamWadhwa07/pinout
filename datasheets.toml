@@ -12,3 +12,57 @@ id = "drv8833"
 title = "DRV8833 Dual H-Bridge Motor Driver (Texas Instruments)"
 url = "https://www.ti.com/lit/ds/symlink/drv8833.pdf"
 sha256 = "3e400e333f08f1b93ec99a2d52a6af2a864e88462cc892282208548d9e9f0de4"
+
+[[datasheet]]
+id = "a4988"
+title = "A4988 Microstepping Motor Driver (Allegro MicroSystems)"
+url = "https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf"
+sha256 = "d1dfba3bb7be2cbf2b689f39424569fc78b1f4fd1f427648bbd8f291ebb933ea"
+
+[[datasheet]]
+id = "bme280"
+title = "BME280 Combined Humidity and Pressure Sensor (Bosch Sensortec)"
+url = "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf"
+sha256 = "a2ccdb449fec94380742fe8eec851a11d9bd4142252d332b34682b4deecd7d89"
+
+[[datasheet]]
+id = "ina219"
+title = "INA219 Current and Power Monitor (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/ina219.pdf"
+sha256 = "58004eda854d07478e6fc6f4398c114f60a3bcf18d4877471c7c1a306d1fa1cb"
+
+[[datasheet]]
+id = "irlz44n"
+title = "IRLZ44NPbF Logic-Level N-Channel MOSFET (Infineon)"
+url = "https://www.infineon.com/dgdl/irlz44npbf.pdf?fileId=5546d462533600a40153567217c32725"
+sha256 = "b4f1361a4486b8ec84206012a3e4a985111203d140fa6da8d4190b867c9ba077"
+
+[[datasheet]]
+id = "lm358"
+title = "LM358 Dual Operational Amplifier (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/lm358.pdf"
+sha256 = "8277dff7b89138c63b3582d37f378065a1dea3cae5ed1e2926ddc2779eb7e3a2"
+
+[[datasheet]]
+id = "ne555"
+title = "NE555 Precision Timer (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/ne555.pdf"
+sha256 = "a3756e59fd06d0ba736edf9ffe71d99d2aae33fb7e49fedc86165a241179f4a6"
+
+[[datasheet]]
+id = "p2n2222a"
+title = "P2N2222A NPN Amplifier Transistor (onsemi)"
+url = "https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf"
+sha256 = "e67cb25a25529a21b464d2422c676b1c6194efd1069c8162425f4fdeda443618"
+
+[[datasheet]]
+id = "sn74hc595"
+title = "SN74HC595 8-Bit Shift Register (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc595.pdf"
+sha256 = "5a6a5aeecc79a2d4bf4e15aae681e0f99cb13b54d6524be253a6844c898eeb0d"
+
+[[datasheet]]
+id = "uln2003a"
+title = "ULN2003A Darlington Transistor Array (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/uln2003a.pdf"
+sha256 = "ba83a908675b45c41e84fb06ea390efb10f4b7a358edfee656f87a968dd1d62f"
