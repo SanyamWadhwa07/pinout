@@ -1581,6 +1581,8 @@ dependencies = [
     { name = "pydantic-ai-slim", extra = ["google", "groq"] },
     { name = "pypdfium2" },
     { name = "python-dotenv" },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -1600,6 +1602,8 @@ requires-dist = [
     { name = "pydantic-ai-slim", extras = ["google", "groq"], specifier = ">=2.75.0" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "starlette", specifier = ">=1.10.0" },
+    { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 
 [package.metadata.requires-dev]

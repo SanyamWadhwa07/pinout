@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinout</title>
+<style>
+  :root { --ink: #1d232a; --muted: #5d6874; --line: #d9dee3; --accent: #0b6b47; --bad: #a32a1f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: #f7f8f9; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { margin: 0; font-size: 28px; }
+  .lede { margin: 4px 0 24px; color: var(--muted); }
+  label { display: block; margin: 16px 0 4px; font-weight: 600; }
+  textarea, input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .hint { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  button { margin-top: 20px; padding: 10px 20px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  #result { margin-top: 32px; }
+  .answer { font-size: 19px; }
+  .steps { padding-left: 20px; color: var(--muted); font: 13px/1.6 ui-monospace, monospace; word-break: break-word; }
+  .claim { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .claim img { width: 120px; border: 1px solid var(--line); border-radius: 4px; }
+  .value { font-size: 20px; font-weight: 700; }
+  .error { color: var(--bad); }
+  @media (max-width: 560px) { .keys { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pinout</h1>
+  <p class="lede">Ask a datasheet question, get the number and the page it is printed on.</p>
+  <form id="ask">
+    <label for="question">Question</label>
+    <textarea id="question" rows="2" required>Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?</textarea>
+    <div class="keys">
+      <div>
+        <label for="gemini">Gemini API key</label>
+        <input id="gemini" type="password" autocomplete="off" required>
+      </div>
+      <div>
+        <label for="groq">Groq API key (optional)</label>
+        <input id="groq" type="password" autocomplete="off">
+      </div>
+    </div>
+    <p class="hint">Free keys from Google AI Studio and Groq. They go to this local server for this
+      one question and are not stored.</p>
+    <button type="submit">Ask</button>
+  </form>
+  <section id="result" aria-live="polite"></section>
+</main>
+<script>
+const form = document.getElementById("ask");
+const result = document.getElementById("result");
+
+function el(tag, attrs, text) {
+  const node = Object.assign(document.createElement(tag), attrs);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  result.replaceChildren(el("p", {}, "Searching and reading pages. This takes 10 to 60 seconds."));
+  try {
+    const response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question: document.getElementById("question").value,
+        gemini_key: document.getElementById("gemini").value,
+        groq_key: document.getElementById("groq").value,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : JSON.stringify(data.error));
+    const steps = el("ol", { className: "steps" });
+    data.steps.forEach((step) => steps.append(el("li", {}, step)));
+    const parts = [el("p", { className: "answer" }, data.answer.answer)];
+    data.answer.claims.forEach((claim) => {
+      const src = `/page/${encodeURIComponent(claim.doc)}/${claim.page}.png`;
+      const link = el("a", { href: src, target: "_blank" });
+      link.append(el("img", { src, alt: `${claim.doc} page ${claim.page}` }));
+      const text = el("div");
+      text.append(
+        el("div", { className: "value" }, `${claim.value} ${claim.unit}`),
+        el("div", {}, `${claim.doc}, page ${claim.page}`),
+        el("div", { className: "hint" }, claim.quote),
+      );
+      const row = el("div", { className: "claim" });
+      row.append(link, text);
+      parts.push(row);
+    });
+    parts.push(el("p", { className: "hint" }, `${data.requests} model requests. Steps:`), steps);
+    result.replaceChildren(...parts);
+  } catch (error) {
+    result.replaceChildren(el("p", { className: "error" }, error.message));
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
