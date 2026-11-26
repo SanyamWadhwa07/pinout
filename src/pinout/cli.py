@@ -11,7 +11,7 @@ import re
 import time
 import tomllib
 import urllib.request
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,10 +23,6 @@ from pinout.schema import Answer
 if TYPE_CHECKING:
     from pinout.search import Library
 
-DATA = Path("data")
-INDEX = DATA / "index"
-CACHE = DATA / "cache.sqlite"
-CROPS = DATA / "crops"
 # 512 px instead of the model's 2048: one image tile a page (75 vectors) instead of up to 17.
 # Measured on an i5-13500H with 8 threads: 2.4 s/page at 512 px, 10 s at 1024.
 LONGEST_EDGE = 512
@@ -35,27 +31,39 @@ MAX_REQUESTS = 30
 SAVE_EVERY = 10  # pages between saves of a datasheet's partial index
 
 
+def _home() -> Path:
+    """Where the datasheets, the index, the model-call cache and the crops live."""
+    return Path(os.environ.get("PINOUT_HOME") or Path.home() / ".pinout")
+
+
 def _datasheets() -> list[dict[str, str]]:
-    sheets: list[dict[str, str]] = tomllib.loads(Path("datasheets.toml").read_text())["datasheet"]
+    toml = Path(__file__).with_name("datasheets.toml").read_text(encoding="utf-8")
+    sheets: list[dict[str, str]] = tomllib.loads(toml)["datasheet"]
     return sheets
 
 
+def _download(sheet: dict[str, str]) -> Path:
+    """The datasheet's PDF in the home folder, downloaded first if missing, hash checked."""
+    pdf = _home() / f"{sheet['id']}.pdf"
+    if not pdf.exists():
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        request = urllib.request.Request(sheet["url"], headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            pdf.write_bytes(response.read())
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    if digest != sheet["sha256"]:
+        raise SystemExit(f"{pdf}: SHA-256 {digest} does not match datasheets.toml")
+    return pdf
+
+
 def fetch() -> None:
-    DATA.mkdir(exist_ok=True)
     for sheet in _datasheets():
-        pdf = DATA / f"{sheet['id']}.pdf"
-        if not pdf.exists():
-            request = urllib.request.Request(sheet["url"], headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(request, timeout=60) as response:
-                pdf.write_bytes(response.read())
-        digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
-        if digest != sheet["sha256"]:
-            raise SystemExit(f"{pdf}: SHA-256 {digest} does not match datasheets.toml")
-        print(f"{pdf}  ok")
+        print(f"{_download(sheet)}  ok")
 
 
 def index(folder: Path | None) -> None:
-    """Index the datasheets in datasheets.toml, or every PDF in `folder`.
+    """Index the datasheets in datasheets.toml, downloading any that are missing, or every
+    PDF in `folder`.
 
     A finished datasheet is skipped and an interrupted one resumes at its next page, so
     rerunning after a stop is safe.
@@ -65,22 +73,24 @@ def index(folder: Path | None) -> None:
 
     from pinout.visual import VisualIndex
 
+    sources: dict[str, Callable[[], Path]]  # each PDF is downloaded only when it is needed
     if folder is None:
-        sources = {s["id"]: DATA / f"{s['id']}.pdf" for s in _datasheets()}
+        sources = {s["id"]: functools.partial(_download, s) for s in _datasheets()}
     else:
-        sources = {_doc_id(pdf): pdf for pdf in sorted(folder.glob("*.pdf"))}
+        pdfs = sorted(folder.glob("*.pdf"))
+        sources = {_doc_id(pdf): functools.partial(Path, pdf) for pdf in pdfs}
         if not sources:
             raise SystemExit(f"No PDF files in {folder}")
     visual: VisualIndex | None = None  # loaded only if a page needs embedding
     total_pages, total_seconds = 0, 0.0
     for name, pdf in sources.items():
-        doc_dir = INDEX / name
+        doc_dir = _home() / "index" / name
         if (doc_dir / "visual.pt").exists():
             if not (doc_dir / "words.json").exists():  # indexed before cited crops existed
-                ingest(pdf, doc_dir, render=False)
+                ingest(pdf(), doc_dir, render=False)
             print(f"{name}: already indexed")
             continue
-        pages = ingest(pdf, doc_dir)
+        pages = ingest(pdf(), doc_dir)
         visual = visual or VisualIndex(LONGEST_EDGE)
         partial = doc_dir / "visual.partial.pt"
         embeddings = torch.load(partial) if partial.exists() else []
@@ -121,9 +131,12 @@ def _library(docs: tuple[str, ...] | None = None) -> Library:
     from pinout.search import Library
     from pinout.visual import VisualIndex
 
+    index_dir = _home() / "index"
     if docs is None:
-        docs = tuple(sorted(d.name for d in INDEX.glob("*") if (d / "visual.pt").exists()))
-    return Library(INDEX, list(docs), VisualIndex(LONGEST_EDGE))
+        docs = tuple(sorted(d.name for d in index_dir.glob("*") if (d / "visual.pt").exists()))
+    if not docs:
+        raise SystemExit(f"Nothing is indexed in {index_dir} yet; run `pinout index` first.")
+    return Library(index_dir, list(docs), VisualIndex(LONGEST_EDGE))
 
 
 def _keys() -> dict[str, str]:
@@ -133,7 +146,10 @@ def _keys() -> dict[str, str]:
         "groq": os.environ.get("GROQ_API_KEY", ""),
     }
     if not any(keys.values()):
-        raise SystemExit("Set GROQ_API_KEY or GEMINI_API_KEY in .env (both have free tiers).")
+        raise SystemExit(
+            "Set GROQ_API_KEY or GEMINI_API_KEY in your environment, in .env here or in "
+            f"{_home() / '.env'} (both have free tiers)."
+        )
     return keys
 
 
@@ -143,9 +159,10 @@ def ask(question: str) -> None:
     from pinout.models import PLANNER, VISION, chain
 
     keys = _keys()
-    reader = build_reader(chain(VISION, CACHE, keys))
-    agent = build_agent(chain(PLANNER, CACHE, keys))
-    deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
+    index_dir, cache = _home() / "index", _home() / "cache.sqlite"
+    reader = build_reader(chain(VISION, cache, keys))
+    agent = build_agent(chain(PLANNER, cache, keys))
+    deps = Deps(library=_library(), index_dir=index_dir, reader=reader)
 
     async def run() -> dict[str, Any]:
         async for event in run_events(agent, question, deps, MAX_REQUESTS):
@@ -161,10 +178,11 @@ def ask(question: str) -> None:
     result = asyncio.run(run())
     answer: Answer = result["answer"]
     print(f"\n{answer.answer}\n")
-    CROPS.mkdir(parents=True, exist_ok=True)
+    crops = _home() / "crops"
+    crops.mkdir(parents=True, exist_ok=True)
     for claim in answer.claims:
-        crop = CROPS / f"{claim.doc}-p{claim.page}-{claim.value:g}.png"
-        crop.write_bytes(cited_crop(INDEX / claim.doc, claim.page, claim.value, claim.quote))
+        crop = crops / f"{claim.doc}-p{claim.page}-{claim.value:g}.png"
+        crop.write_bytes(cited_crop(index_dir / claim.doc, claim.page, claim.value, claim.quote))
         print(f'  {claim.value:g} {claim.unit}  ({claim.doc} p.{claim.page})  "{claim.quote}"')
         print(f"      {crop.as_posix()}")
     print(f"\n{result['requests']} model requests, pages read: {sorted(deps.read)}")
@@ -173,8 +191,9 @@ def ask(question: str) -> None:
 def evaluate(step: str, system: str | None, limit: int | None, subset: int | None) -> None:
     from pinout import evaluate as ev
 
+    index_dir, cache = _home() / "index", _home() / "cache.sqlite"
     if step == "score":
-        report = ev.score(INDEX)
+        report = ev.score(index_dir)
         (ev.RESULTS / "summary.md").write_text(report, encoding="utf-8")
         print(report)
         return
@@ -190,24 +209,27 @@ def evaluate(step: str, system: str | None, limit: int | None, subset: int | Non
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts))
     elif system == "A":
-        answer = ev.system_a(TextIndex(library.texts), chain(VISION, CACHE, keys))
+        answer = ev.system_a(TextIndex(library.texts), chain(VISION, cache, keys))
         asyncio.run(ev.run_system("A", questions, answer))
     elif system == "B":
         asyncio.run(
-            ev.run_system("B", questions, ev.system_b(library, INDEX, chain(VISION, CACHE, keys)))
+            ev.run_system(
+                "B", questions, ev.system_b(library, index_dir, chain(VISION, cache, keys))
+            )
         )
     else:
         # Only the first planner: a fallback would switch C to another model mid-run when the
         # first hits its daily cap. Hitting the cap stops the run instead.
-        planner = chain(PLANNER[:1], CACHE, keys)
-        answer = ev.system_c(library, INDEX, planner, chain(VISION, CACHE, keys), MAX_REQUESTS)
+        planner = chain(PLANNER[:1], cache, keys)
+        reader = chain(VISION, cache, keys)
+        answer = ev.system_c(library, index_dir, planner, reader, MAX_REQUESTS)
         asyncio.run(ev.run_system("C", questions, answer))
 
 
 def mcp() -> None:
     from pinout.mcp import build_server
 
-    build_server(_library, INDEX).run()
+    build_server(_library, _home() / "index").run()
 
 
 def web(port: int) -> None:
@@ -217,20 +239,23 @@ def web(port: int) -> None:
     from pinout.models import PLANNER, VISION, chain
     from pinout.web import AskRequest, build_app
 
+    index_dir, cache = _home() / "index", _home() / "cache.sqlite"
+
     def answer(body: AskRequest) -> AsyncIterator[dict[str, Any]]:
         keys = {"google": body.gemini_key, "groq": body.groq_key}
-        reader = build_reader(chain(VISION, CACHE, keys))
-        deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
-        agent = build_agent(chain(PLANNER, CACHE, keys))
+        reader = build_reader(chain(VISION, cache, keys))
+        deps = Deps(library=_library(), index_dir=index_dir, reader=reader)
+        agent = build_agent(chain(PLANNER, cache, keys))
         return run_events(agent, body.question, deps, MAX_REQUESTS)
 
     print(f"Pinout on http://127.0.0.1:{port}")
-    uvicorn.run(build_app(_library, INDEX, answer), host="127.0.0.1", port=port)
+    uvicorn.run(build_app(_library, index_dir, answer), host="127.0.0.1", port=port)
 
 
 def main() -> None:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # keep pinout's output to its own
     load_dotenv(".env")
+    load_dotenv(_home() / ".env")
     parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("fetch", help="download the datasheets and check their hashes")
