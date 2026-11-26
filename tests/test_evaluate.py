@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic_ai.exceptions import ModelRateLimitError
 from pydantic_ai.usage import RunUsage
 
 from pinout.evaluate import (
@@ -149,3 +150,25 @@ def test_score_compares_systems_on_the_questions_they_share(
     shared = report.split("On the 1 questions every system has run:")[1]
     assert "| A | - | 0/1 | - | - | - | 0/1 | 1/1 | 1.0 |" in shared
     assert "| C | - | 1/1 | - | - | - | 1/1 | 0/1 | 9.0 |" in shared
+
+
+async def test_run_system_stops_at_a_rate_limit_without_recording_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    questions = [Question(id=i, type="text", question="?", answers=[ESP32]) for i in "abc"]
+    calls: list[str] = []
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        calls.append(q.id)
+        if q.id == "b":
+            limit = ModelRateLimitError("qwen", "tokens per day (TPD): Limit 200000")
+            raise ExceptionGroup("All models from FallbackModel failed", [limit])
+        return Answer(answer="No.", claims=[claim(40, "mA")]), []
+
+    await run_system("A", questions, answer)
+
+    assert calls == ["a", "b"]
+    assert [
+        Row.model_validate_json(x).id for x in Path("results/A.jsonl").read_text().splitlines()
+    ] == ["a"]

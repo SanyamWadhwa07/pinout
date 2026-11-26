@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pint
 from pydantic import BaseModel
 from pydantic_ai import Agent, BinaryContent, UsageLimits
+from pydantic_ai.exceptions import ModelQuotaExceededError, ModelRateLimitError
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage
 
@@ -93,8 +94,9 @@ async def run_system(
 ) -> None:
     """Append one Row per question to results/<name>.jsonl, skipping questions already done.
 
-    A question that fails (rate limit, retries exhausted, request cap) is written with its
-    error and counts as wrong; delete its line to retry it.
+    A rate limit the provider's retries could not wait out (a daily cap) ends the run with
+    nothing written, so rerunning resumes at that question. Any other failure (retries
+    exhausted, request cap) is written with its error and counts as wrong.
     """
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"{name}.jsonl"
@@ -107,6 +109,9 @@ async def run_system(
             output, pages = await answer(q, usage)
             row = Row(id=q.id, answer=output, requests=usage.requests, pages=pages)
         except Exception as exc:  # one failed question must not end the run
+            if _rate_limited(exc):
+                print(f"{name} {q.id}: rate limited, stopping; rerun to resume", flush=True)
+                return
             row = Row(
                 id=q.id, answer=None, error=repr(exc)[:500], requests=usage.requests, pages=[]
             )
@@ -115,6 +120,12 @@ async def run_system(
         print(
             f"{name} {q.id}: {'error' if row.error else 'ok'}, {row.requests} requests", flush=True
         )
+
+
+def _rate_limited(exc: BaseException) -> bool:
+    if isinstance(exc, BaseExceptionGroup):  # FallbackModel wraps each model's error
+        return any(_rate_limited(e) for e in exc.exceptions)
+    return isinstance(exc, ModelRateLimitError | ModelQuotaExceededError)
 
 
 def system_a(index: TextIndex, model: Model) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:

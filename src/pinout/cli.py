@@ -156,9 +156,10 @@ def evaluate(step: str, system: str | None, limit: int | None, subset: int | Non
             ev.run_system("B", questions, ev.system_b(library, INDEX, chain(VISION, CACHE, keys)))
         )
     else:
-        answer = ev.system_c(
-            library, INDEX, chain(PLANNER, CACHE, keys), chain(VISION, CACHE, keys), MAX_REQUESTS
-        )
+        # Only the first planner: a fallback would switch C to another model mid-run when the
+        # first hits its daily cap. Hitting the cap stops the run instead.
+        planner = chain(PLANNER[:1], CACHE, keys)
+        answer = ev.system_c(library, INDEX, planner, chain(VISION, CACHE, keys), MAX_REQUESTS)
         asyncio.run(ev.run_system("C", questions, answer))
 
 
