@@ -7,6 +7,7 @@ import asyncio
 import functools
 import hashlib
 import os
+import re
 import time
 import tomllib
 import urllib.request
@@ -17,7 +18,7 @@ from dotenv import load_dotenv
 from pydantic_ai import Agent, AgentRunResult, UsageLimits
 from pydantic_ai.messages import ToolCallPart
 
-from pinout.ingest import ingest
+from pinout.ingest import ingest, page_image
 from pinout.schema import Answer
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ CACHE = DATA / "cache.sqlite"
 LONGEST_EDGE = 512
 # Planner and page-reader calls together; a stuck run stops here instead of burning free quota.
 MAX_REQUESTS = 30
+SAVE_EVERY = 10  # pages between saves of a datasheet's partial index
 
 
 def _datasheets() -> list[dict[str, str]]:
@@ -52,41 +54,75 @@ def fetch() -> None:
         print(f"{pdf}  ok")
 
 
-def index() -> None:
+def index(folder: Path | None) -> None:
+    """Index the datasheets in datasheets.toml, or every PDF in `folder`.
+
+    A finished datasheet is skipped and an interrupted one resumes at its next page, so
+    rerunning after a stop is safe.
+    """
     import torch
     from PIL import Image
 
     from pinout.visual import VisualIndex
 
+    if folder is None:
+        sources = {s["id"]: DATA / f"{s['id']}.pdf" for s in _datasheets()}
+    else:
+        sources = {_doc_id(pdf): pdf for pdf in sorted(folder.glob("*.pdf"))}
+        if not sources:
+            raise SystemExit(f"No PDF files in {folder}")
     visual = VisualIndex(LONGEST_EDGE)
     total_pages, total_seconds = 0, 0.0
-    for sheet in _datasheets():
-        name = sheet["id"]
+    for name, pdf in sources.items():
         doc_dir = INDEX / name
         if (doc_dir / "visual.pt").exists():
+            if not (doc_dir / "words.json").exists():  # indexed before cited crops existed
+                ingest(pdf, doc_dir, render=False)
             print(f"{name}: already indexed")
             continue
-        pages = ingest(DATA / f"{name}.pdf", doc_dir)
-        start = time.perf_counter()
-        embeddings = []
-        for n, png in enumerate(sorted((doc_dir / "pages").glob("*.png")), start=1):
-            embeddings.append(visual.embed_page(Image.open(png)))
-            print(f"\r{name}: {n}/{pages}", end="", flush=True)
+        pages = ingest(pdf, doc_dir)
+        partial = doc_dir / "visual.partial.pt"
+        embeddings = torch.load(partial) if partial.exists() else []
+        if embeddings:
+            print(f"{name}: resuming at page {len(embeddings) + 1}")
+        start, done_before = time.perf_counter(), len(embeddings)
+        for n in range(done_before + 1, pages + 1):
+            embeddings.append(visual.embed_page(Image.open(page_image(doc_dir, n))))
+            if n % SAVE_EVERY == 0:
+                torch.save(embeddings, partial)
+            per_page = (time.perf_counter() - start) / (n - done_before)
+            left = (pages - n) * per_page
+            print(
+                f"\r{name}: page {n}/{pages}, {per_page:.1f} s/page, {left:.0f} s left  ",
+                end="",
+                flush=True,
+            )
         seconds = time.perf_counter() - start
         torch.save(embeddings, doc_dir / "visual.pt")
-        print(f"\r{name}: {pages} pages, {seconds / pages:.2f} s/page")
-        total_pages += pages
-        total_seconds += seconds
+        partial.unlink(missing_ok=True)
+        embedded = pages - done_before
+        if embedded:
+            print(f"\r{name}: {pages} pages, {seconds / embedded:.2f} s/page" + " " * 20)
+            total_pages += embedded
+            total_seconds += seconds
     if total_pages:
         print(f"all new: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
 
 
+def _doc_id(pdf: Path) -> str:
+    """A datasheet id from its file name: `ESP32 Datasheet v4.pdf` -> `esp32-datasheet-v4`."""
+    return re.sub(r"[^a-z0-9]+", "-", pdf.stem.lower()).strip("-") or "datasheet"
+
+
 @functools.cache
-def _library() -> Library:
+def _library(docs: tuple[str, ...] | None = None) -> Library:
+    """The given datasheets, or every one indexed: datasheets.toml's and the user's own."""
     from pinout.search import Library
     from pinout.visual import VisualIndex
 
-    return Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+    if docs is None:
+        docs = tuple(sorted(d.name for d in INDEX.glob("*") if (d / "visual.pt").exists()))
+    return Library(INDEX, list(docs), VisualIndex(LONGEST_EDGE))
 
 
 def _keys() -> dict[str, str]:
@@ -145,7 +181,7 @@ def evaluate(step: str, system: str | None, limit: int | None, subset: int | Non
     questions = ev.load_questions()[:limit]
     if subset:
         questions = ev.stratified_subset(questions, subset)
-    library = _library()
+    library = _library(tuple(s["id"] for s in _datasheets()))
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts))
     elif system == "A":
@@ -206,7 +242,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("fetch", help="download the datasheets and check their hashes")
-    commands.add_parser("index", help="render pages and build the visual index")
+    index_parser = commands.add_parser("index", help="render pages and build the visual index")
+    index_parser.add_argument(
+        "folder", nargs="?", type=Path, help="a folder of your own PDFs (default: datasheets.toml)"
+    )
     ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
     ask_parser.add_argument("question")
     commands.add_parser("mcp", help="serve search_pages and read_page over MCP (stdio)")
@@ -223,7 +262,7 @@ def main() -> None:
     if args.command == "fetch":
         fetch()
     elif args.command == "index":
-        index()
+        index(args.folder)
     elif args.command == "mcp":
         mcp()
     elif args.command == "web":
