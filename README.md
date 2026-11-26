@@ -89,6 +89,8 @@ tested (`pinout eval run A|B|C`, then `make eval`); the three runs need an estim
 
 ## How it works
 
+<p align="center"><img src="docs/architecture.svg" width="860" alt="Pinout architecture: PDFs are indexed as page images with colSmol and as text with BM25; the agent searches, reads pages with a vision model and computes with pint; an output validator sends it back unless every claim is printed on a page it read."></p>
+
 1. **Ingest.** pypdfium2 renders each page to PNG at 2x and keeps its text layer.
 2. **Visual index.** `vidore/colSmol-256M` through colpali-engine embeds each page as 75
    patch vectors, with the prompts the checkpoint was trained with (colpali-engine 0.3.11+

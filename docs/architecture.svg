@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1d232a">
+  <title>Pinout architecture</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5d6874"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #b8c0c8; stroke-width: 1.5; }
+      .store { fill: #f2f4f6; stroke: #b8c0c8; stroke-width: 1.5; }
+      .gate { fill: #e8f4ee; stroke: #0b6b47; stroke-width: 2; }
+      .line { stroke: #5d6874; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+      .retry { stroke: #a32a1f; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrow); }
+      .title { font-weight: 600; font-size: 15px; }
+      .note { fill: #5d6874; font-size: 12.5px; }
+      .tool { font-family: Consolas, Menlo, monospace; font-size: 13px; }
+    </style>
+  </defs>
+  <rect width="960" height="470" fill="#ffffff"/>
+
+  <!-- Indexing -->
+  <text x="24" y="34" class="note">INDEX ONCE, ON CPU</text>
+  <rect x="24" y="48" width="150" height="70" rx="8" class="box"/>
+  <text x="99" y="78" text-anchor="middle" class="title">Datasheet PDFs</text>
+  <text x="99" y="98" text-anchor="middle" class="note">URLs + SHA-256</text>
+
+  <rect x="214" y="48" width="170" height="70" rx="8" class="box"/>
+  <text x="299" y="78" text-anchor="middle" class="title">Ingest</text>
+  <text x="299" y="98" text-anchor="middle" class="note">page PNG + text layer</text>
+
+  <rect x="424" y="24" width="190" height="56" rx="8" class="store"/>
+  <text x="519" y="48" text-anchor="middle" class="title">colSmol-256M</text>
+  <text x="519" y="67" text-anchor="middle" class="note">75 patch vectors a page</text>
+
+  <rect x="424" y="92" width="190" height="56" rx="8" class="store"/>
+  <text x="519" y="116" text-anchor="middle" class="title">BM25</text>
+  <text x="519" y="135" text-anchor="middle" class="note">over the text layer</text>
+
+  <path d="M174 83 H210" class="line"/>
+  <path d="M384 72 L420 56" class="line"/>
+  <path d="M384 94 L420 116" class="line"/>
+
+  <rect x="660" y="48" width="180" height="70" rx="8" class="box"/>
+  <text x="750" y="78" text-anchor="middle" class="title">Hybrid search</text>
+  <text x="750" y="98" text-anchor="middle" class="note">reciprocal rank fusion</text>
+  <path d="M614 52 L656 70" class="line"/>
+  <path d="M614 120 L656 98" class="line"/>
+
+  <!-- Agent -->
+  <text x="24" y="196" class="note">ASK</text>
+  <rect x="24" y="210" width="150" height="62" rx="8" class="box"/>
+  <text x="99" y="246" text-anchor="middle" class="title">Question</text>
+
+  <rect x="214" y="186" width="420" height="160" rx="10" class="box"/>
+  <text x="234" y="212" class="title">Pydantic AI agent</text>
+  <text x="614" y="212" text-anchor="end" class="note">planner: gpt-oss-120b on Groq</text>
+  <text x="234" y="246" class="tool">search_pages(query)</text>
+  <text x="430" y="246" class="note">top pages + matching snippet</text>
+  <text x="234" y="276" class="tool">read_page(doc, page, q)</text>
+  <text x="430" y="276" class="note">image → vision model → Reading</text>
+  <text x="234" y="306" class="tool">compute(expr)</text>
+  <text x="430" y="306" class="note">unit-safe math with pint</text>
+  <text x="234" y="332" class="note">every model call: FallbackModel over free tiers, cached in SQLite</text>
+  <path d="M174 241 H210" class="line"/>
+  <path d="M640 240 C700 240, 750 180, 750 122" class="line"/>
+  <text x="712" y="196" class="note">searches</text>
+
+  <!-- Gate -->
+  <rect x="680" y="250" width="256" height="96" rx="10" class="gate"/>
+  <text x="808" y="276" text-anchor="middle" class="title">Output validator (the gate)</text>
+  <text x="808" y="298" text-anchor="middle" class="note">each claim's page was read this run,</text>
+  <text x="808" y="316" text-anchor="middle" class="note">and its value is printed on that page</text>
+  <path d="M634 298 H676" class="line"/>
+
+  <path d="M700 346 C700 392, 430 392, 430 350" class="retry"/>
+  <text x="540" y="406" text-anchor="middle" fill="#a32a1f" font-size="12.5">fails: ModelRetry with the reason, look again</text>
+
+  <rect x="680" y="380" width="256" height="70" rx="8" class="box"/>
+  <text x="808" y="408" text-anchor="middle" class="title">Answer</text>
+  <text x="808" y="428" text-anchor="middle" class="note">claims: value, unit, doc, page, quote</text>
+  <path d="M880 346 V376" class="line"/>
+  <text x="888" y="366" class="note">passes</text>
+</svg>
