@@ -1,12 +1,14 @@
-"""`pinout fetch`, `pinout index` and `pinout ask`."""
+"""`pinout fetch`, `index`, `ask`, `mcp` and `eval`."""
 
 import argparse
 import asyncio
+import functools
 import hashlib
 import time
 import tomllib
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
 from pydantic_ai import Agent, AgentRunResult, UsageLimits
@@ -14,6 +16,9 @@ from pydantic_ai.messages import ToolCallPart
 
 from pinout.ingest import ingest
 from pinout.schema import Answer
+
+if TYPE_CHECKING:
+    from pinout.search import Library
 
 DATA = Path("data")
 INDEX = DATA / "index"
@@ -135,6 +140,19 @@ def evaluate(step: str, system: str | None, limit: int | None) -> None:
         asyncio.run(ev.run_system("C", questions, answer))
 
 
+def mcp() -> None:
+    from pinout.mcp import build_server
+
+    @functools.cache
+    def library() -> "Library":
+        from pinout.search import Library
+        from pinout.visual import VisualIndex
+
+        return Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+
+    build_server(library, INDEX).run()
+
+
 def main() -> None:
     load_dotenv(".env")
     parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
@@ -143,6 +161,7 @@ def main() -> None:
     commands.add_parser("index", help="render pages and build the visual index")
     ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
     ask_parser.add_argument("question")
+    commands.add_parser("mcp", help="serve search_pages and read_page over MCP (stdio)")
     eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
     eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
@@ -152,6 +171,8 @@ def main() -> None:
         fetch()
     elif args.command == "index":
         index()
+    elif args.command == "mcp":
+        mcp()
     elif args.command == "eval":
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B or C")
