@@ -18,9 +18,9 @@ PLANNER = ("groq:openai/gpt-oss-120b", "groq:qwen/qwen3.8-27b", "google:gemini-3
 VISION = ("google:gemini-3.8-flash", "google:gemini-3.5-flash", "google:gemini-3.5-flash-lite")
 
 
-def _model(spec: str, keys: dict[str, str] | None) -> Model:
+def _model(spec: str, keys: dict[str, str]) -> Model:
     provider, name = spec.split(":", 1)
-    key = keys[provider] if keys else None  # None: the provider reads its environment variable
+    key = keys[provider]
     if provider == "groq":
         return GroqModel(name, provider=GroqProvider(api_key=key))
     return GoogleModel(name, provider=GoogleProvider(api_key=key))
@@ -31,14 +31,13 @@ def is_empty(response: ModelResponse) -> bool:
     return not any(isinstance(part, TextPart | ToolCallPart) for part in response.parts)
 
 
-def chain(specs: tuple[str, ...], cache: Path, keys: dict[str, str] | None = None) -> Model:
+def chain(specs: tuple[str, ...], cache: Path, keys: dict[str, str]) -> Model:
     """Try each model in order on API errors (rate limits included) or an empty turn.
 
-    `keys` maps "google" and "groq" to API keys, for a caller who brings their own; models of
-    a provider without a key are left out. The cache sits outside the chain, so a rerun replays
-    whichever model answered.
+    `keys` maps "google" and "groq" to API keys; models of a provider without a key are left
+    out. The cache sits outside the chain, so a rerun replays whichever model answered.
     """
-    usable = [s for s in specs if keys is None or keys.get(s.split(":", 1)[0])]
+    usable = [s for s in specs if keys.get(s.split(":", 1)[0])]
     if not usable:
         raise ValueError(f"No API key for any of {', '.join(specs)}")
     models = [_model(s, keys) for s in usable]

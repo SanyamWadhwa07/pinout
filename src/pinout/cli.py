@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import functools
 import hashlib
+import os
 import time
 import tomllib
 import urllib.request
@@ -88,12 +89,23 @@ def _library() -> Library:
     return Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
 
 
+def _keys() -> dict[str, str]:
+    """API keys from the environment or .env. Gemini is required; without Groq the planner
+    runs on Gemini too."""
+    gemini = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not gemini:
+        raise SystemExit("Set GEMINI_API_KEY in .env (a free key from Google AI Studio).")
+    return {"google": gemini, "groq": os.environ.get("GROQ_API_KEY", "")}
+
+
 def ask(question: str) -> None:
     from pinout.agent import TOOLS, Deps, build_agent, build_reader
     from pinout.models import PLANNER, VISION, chain
 
-    deps = Deps(library=_library(), index_dir=INDEX, reader=build_reader(chain(VISION, CACHE)))
-    agent = build_agent(chain(PLANNER, CACHE))
+    keys = _keys()
+    reader = build_reader(chain(VISION, CACHE, keys))
+    agent = build_agent(chain(PLANNER, CACHE, keys))
+    deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
 
     async def run() -> AgentRunResult[Answer]:
         limits = UsageLimits(request_limit=MAX_REQUESTS)
@@ -127,20 +139,21 @@ def evaluate(step: str, system: str | None, limit: int | None) -> None:
     from pinout.models import PLANNER, VISION, chain
     from pinout.textrag import TextIndex
 
+    keys = _keys() if step == "run" else {}
     questions = ev.load_questions()[:limit]
     library = _library()
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts))
     elif system == "A":
-        answer = ev.system_a(TextIndex(library.texts), chain(VISION, CACHE))
+        answer = ev.system_a(TextIndex(library.texts), chain(VISION, CACHE, keys))
         asyncio.run(ev.run_system("A", questions, answer))
     elif system == "B":
         asyncio.run(
-            ev.run_system("B", questions, ev.system_b(library, INDEX, chain(VISION, CACHE)))
+            ev.run_system("B", questions, ev.system_b(library, INDEX, chain(VISION, CACHE, keys)))
         )
     else:
         answer = ev.system_c(
-            library, INDEX, chain(PLANNER, CACHE), chain(VISION, CACHE), MAX_REQUESTS
+            library, INDEX, chain(PLANNER, CACHE, keys), chain(VISION, CACHE, keys), MAX_REQUESTS
         )
         asyncio.run(ev.run_system("C", questions, answer))
 

@@ -33,7 +33,7 @@ Python 3.12 and [uv](https://docs.astral.sh/uv/). Everything runs on CPU.
 ```
 git clone <this repo> && cd pinout
 uv sync
-cp .env.example .env    # add a free GEMINI_API_KEY (Google AI Studio) and GROQ_API_KEY
+cp .env.example .env    # add a free GEMINI_API_KEY (Google AI Studio); GROQ_API_KEY is optional
 uv run pinout fetch     # downloads the 11 datasheets in datasheets.toml, checks SHA-256
 uv run pinout index     # renders and embeds 434 pages, about 18 minutes on a laptop CPU
 ```
@@ -107,8 +107,9 @@ tested (`pinout eval run A|B|C`, then `make eval`); the three runs need an estim
    layer, the value must be one the vision model read off that page in this run.
 6. **Free models with fallback.** `FallbackModel` chains free models and falls back on API
    errors, rate limits included, and on empty turns. Planner: gpt-oss-120b, then qwen3.8-27b
-   (Groq), then Gemini 3.5 Flash Lite. Page reader: Gemini 3.8 Flash, 3.5 Flash, 3.5 Flash
-   Lite. Every model call is cached in SQLite, so rerunning a question costs nothing.
+   (Groq), then Gemini 3.5 Flash Lite, which plans alone if there is no Groq key. Page reader:
+   Gemini 3.8 Flash, 3.5 Flash, 3.5 Flash Lite. Every model call is cached in SQLite, so
+   rerunning a question costs nothing.
 
 ## Limitations
 

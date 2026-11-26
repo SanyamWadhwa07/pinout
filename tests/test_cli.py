@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from pinout.cli import main
@@ -16,3 +18,16 @@ def test_eval_run_needs_a_system(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as exit_:
         main()
     assert exit_.value.code == 2
+
+
+@pytest.mark.parametrize("command", [["ask", "Can a pin drive 1.2 A?"], ["eval", "run", "C"]])
+def test_a_missing_gemini_key_stops_before_loading_anything(
+    command: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env here
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("pinout.cli._library", lambda: pytest.fail("loaded the library"))
+    monkeypatch.setattr("sys.argv", ["pinout", *command])
+    with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
+        main()
