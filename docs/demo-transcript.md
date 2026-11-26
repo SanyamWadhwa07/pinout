@@ -1,6 +1,6 @@
 # Demo transcript
 
-A live run on 26 Nov 2026 on free Groq models: gpt-oss-120b plans and qwen3.8-27b reads the page images. 16 model requests over 7 min 52 s, most of it spent waiting on the 8000-tokens-a-minute limit. A rerun replays from the cache in 26 s with no API call.
+A live run on 26 Nov 2026 on free Groq models. qwen3.8-27b did both the planning and the page reading: gpt-oss-120b is first in the planner chain, but its requests failed and the fallback chain moved on (the cause was not logged; its daily token cap is the likely one). 16 model requests over 7 min 52 s, most of it spent waiting on the 8000-tokens-a-minute limit. A rerun replays from the cache in 26 s with no API call.
 
 ```
 $ pinout ask "Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?"
