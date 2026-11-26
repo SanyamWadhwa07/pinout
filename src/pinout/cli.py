@@ -1,4 +1,6 @@
-"""`pinout fetch`, `index`, `ask`, `mcp` and `eval`."""
+"""`pinout fetch`, `index`, `ask`, `mcp`, `web` and `eval`."""
+
+from __future__ import annotations
 
 import argparse
 import asyncio
@@ -8,7 +10,7 @@ import time
 import tomllib
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dotenv import load_dotenv
 from pydantic_ai import Agent, AgentRunResult, UsageLimits
@@ -78,14 +80,19 @@ def index() -> None:
         print(f"all new: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
 
 
-def ask(question: str) -> None:
-    from pinout.agent import TOOLS, Deps, build_agent, build_reader
-    from pinout.models import PLANNER, VISION, chain
+@functools.cache
+def _library() -> Library:
     from pinout.search import Library
     from pinout.visual import VisualIndex
 
-    library = Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
-    deps = Deps(library=library, index_dir=INDEX, reader=build_reader(chain(VISION, CACHE)))
+    return Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+
+
+def ask(question: str) -> None:
+    from pinout.agent import TOOLS, Deps, build_agent, build_reader
+    from pinout.models import PLANNER, VISION, chain
+
+    deps = Deps(library=_library(), index_dir=INDEX, reader=build_reader(chain(VISION, CACHE)))
     agent = build_agent(chain(PLANNER, CACHE))
 
     async def run() -> AgentRunResult[Answer]:
@@ -118,12 +125,10 @@ def evaluate(step: str, system: str | None, limit: int | None) -> None:
         return
 
     from pinout.models import PLANNER, VISION, chain
-    from pinout.search import Library
     from pinout.textrag import TextIndex
-    from pinout.visual import VisualIndex
 
     questions = ev.load_questions()[:limit]
-    library = Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+    library = _library()
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts))
     elif system == "A":
@@ -143,14 +148,39 @@ def evaluate(step: str, system: str | None, limit: int | None) -> None:
 def mcp() -> None:
     from pinout.mcp import build_server
 
-    @functools.cache
-    def library() -> "Library":
-        from pinout.search import Library
-        from pinout.visual import VisualIndex
+    build_server(_library, INDEX).run()
 
-        return Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
 
-    build_server(library, INDEX).run()
+def web(port: int) -> None:
+    import uvicorn
+    from pydantic_ai.messages import ModelResponse
+
+    from pinout.agent import TOOLS, Deps, build_agent, build_reader
+    from pinout.models import PLANNER, VISION, chain
+    from pinout.web import AskRequest, build_app
+
+    async def answer(body: AskRequest) -> dict[str, Any]:
+        keys = {"google": body.gemini_key, "groq": body.groq_key}
+        reader = build_reader(chain(VISION, CACHE, keys))
+        deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
+        result = await build_agent(chain(PLANNER, CACHE, keys)).run(
+            body.question, deps=deps, usage_limits=UsageLimits(request_limit=MAX_REQUESTS)
+        )
+        steps = [
+            f"{part.tool_name}({part.args_as_json_str()})"
+            for message in result.all_messages()
+            if isinstance(message, ModelResponse)
+            for part in message.parts
+            if isinstance(part, ToolCallPart) and part.tool_name in TOOLS
+        ]
+        return {
+            "answer": result.output.model_dump(),
+            "steps": steps,
+            "requests": result.usage.requests,
+        }
+
+    print(f"Pinout on http://127.0.0.1:{port}")
+    uvicorn.run(build_app(_library, INDEX, answer), host="127.0.0.1", port=port)
 
 
 def main() -> None:
@@ -162,6 +192,8 @@ def main() -> None:
     ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
     ask_parser.add_argument("question")
     commands.add_parser("mcp", help="serve search_pages and read_page over MCP (stdio)")
+    web_parser = commands.add_parser("web", help="a local web app; visitors bring their own key")
+    web_parser.add_argument("--port", type=int, default=8000)
     eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
     eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
@@ -173,6 +205,8 @@ def main() -> None:
         index()
     elif args.command == "mcp":
         mcp()
+    elif args.command == "web":
+        web(args.port)
     elif args.command == "eval":
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B or C")
