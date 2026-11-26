@@ -215,12 +215,15 @@ def score(index_dir: Path) -> str:
         ),
         ("All", lambda q: True),
     ]
-    names = [name for name, _ in groups]
-    lines = [f"DatasheetQA: {len(questions)} questions.", ""]
+    names = [f"{name} ({sum(map(member, questions))})" for name, member in groups]
+    lines = [f"DatasheetQA: {len(questions)} questions; question counts in brackets."]
 
     systems = sorted(p.stem for p in RESULTS.glob("*.jsonl") if p.stem != "retrieval")
     if systems:
         lines += [
+            "",
+            "Answers correct, out of the questions each system has run:",
+            "",
             f"| System | {' | '.join(names)} | Unsupported claims | Calls per question |",
             "|---" * (len(names) + 3) + "|",
         ]
