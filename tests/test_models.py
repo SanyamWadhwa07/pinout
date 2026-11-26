@@ -7,7 +7,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pinout.cache import CachedModel
-from pinout.models import GROQ_RETRIES, PLANNER, VISION, chain, is_empty
+from pinout.models import GROQ_RETRIES, PLANNER, QWEN_SETTINGS, VISION, chain, is_empty
 
 
 def reasoning_only(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -41,4 +41,4 @@ def test_a_groq_key_alone_reads_pages_with_qwen_and_retries_rate_limits(tmp_path
     model = chain(VISION, tmp_path / "cache.sqlite", {"google": "", "groq": "q-key"})
     assert model.model_name == "fallback:qwen/qwen3.8-27b"
     assert isinstance(model, CachedModel) and isinstance(model.wrapped, FallbackModel)
-    assert model.wrapped.models[0].settings == {"max_retries": GROQ_RETRIES}
+    assert model.wrapped.models[0].settings == {"max_retries": GROQ_RETRIES} | QWEN_SETTINGS

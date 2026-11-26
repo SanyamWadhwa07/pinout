@@ -10,6 +10,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.groq import GroqModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.groq import GroqProvider
+from pydantic_ai.settings import ModelSettings
 
 from pinout.cache import CachedModel
 
@@ -20,15 +21,19 @@ VISION = ("groq:qwen/qwen3.8-27b", "google:gemini-3.8-flash", "google:gemini-3.5
 # Groq's free tier allows 8000 tokens a minute and a page image costs about 1850, so a 429 is
 # routine; its SDK waits out the retry-after header instead of failing over to the next model.
 GROQ_RETRIES = 6
+# qwen3.8-27b is also capped at 1000 output tokens a minute, and Groq refuses a request whose
+# max_tokens could exceed that. Reading a value off a page needs no reasoning, so it is off.
+QWEN_SETTINGS: ModelSettings = {"max_tokens": 800, "thinking": False}
 
 
 def _model(spec: str, keys: dict[str, str]) -> Model:
     provider, name = spec.split(":", 1)
     key = keys[provider]
     if provider == "groq":
-        return GroqModel(
-            name, provider=GroqProvider(api_key=key), settings={"max_retries": GROQ_RETRIES}
-        )
+        settings: ModelSettings = {"max_retries": GROQ_RETRIES}
+        if name.startswith("qwen/"):
+            settings |= QWEN_SETTINGS
+        return GroqModel(name, provider=GroqProvider(api_key=key), settings=settings)
     return GoogleModel(name, provider=GoogleProvider(api_key=key))
 
 
