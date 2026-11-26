@@ -71,7 +71,7 @@ def index(folder: Path | None) -> None:
         sources = {_doc_id(pdf): pdf for pdf in sorted(folder.glob("*.pdf"))}
         if not sources:
             raise SystemExit(f"No PDF files in {folder}")
-    visual = VisualIndex(LONGEST_EDGE)
+    visual: VisualIndex | None = None  # loaded only if a page needs embedding
     total_pages, total_seconds = 0, 0.0
     for name, pdf in sources.items():
         doc_dir = INDEX / name
@@ -81,6 +81,7 @@ def index(folder: Path | None) -> None:
             print(f"{name}: already indexed")
             continue
         pages = ingest(pdf, doc_dir)
+        visual = visual or VisualIndex(LONGEST_EDGE)
         partial = doc_dir / "visual.partial.pt"
         embeddings = torch.load(partial) if partial.exists() else []
         if embeddings:
