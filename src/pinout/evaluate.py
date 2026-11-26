@@ -204,25 +204,32 @@ def score(index_dir: Path) -> str:
         for page, text in enumerate(page_texts(doc_dir), start=1):
             texts[(doc_dir.name, page)] = text
 
+    groups: list[tuple[str, Callable[[Question], bool]]] = [
+        ("Text", lambda q: q.type == "text"),
+        ("Table", lambda q: q.type == "table"),
+        ("Diagram", lambda q: q.type == "diagram"),
+        ("Two-doc", lambda q: len(q.answers) > 1),
+        (
+            "No text layer",
+            lambda q: any(not readable(texts[(a.doc, p)]) for a in q.answers for p in a.pages),
+        ),
+        ("All", lambda q: True),
+    ]
+    names = [name for name, _ in groups]
     lines = [f"DatasheetQA: {len(questions)} questions.", ""]
+
     systems = sorted(p.stem for p in RESULTS.glob("*.jsonl") if p.stem != "retrieval")
     if systems:
         lines += [
-            "| System | Questions run | Text | Table | Diagram | Two-doc | All "
-            "| Unsupported claims | Calls per question |",
-            "|---|---|---|---|---|---|---|---|---|",
+            f"| System | {' | '.join(names)} | Unsupported claims | Calls per question |",
+            "|---" * (len(names) + 3) + "|",
         ]
     for system in systems:
         rows = {r.id: r for r in map(Row.model_validate_json, _lines(RESULTS / f"{system}.jsonl"))}
         run = [q for q in questions if q.id in rows]
-        cells = [system, str(len(run))]
-        for group in (
-            [q for q in run if q.type == "text"],
-            [q for q in run if q.type == "table"],
-            [q for q in run if q.type == "diagram"],
-            [q for q in run if len(q.answers) > 1],
-            run,
-        ):
+        cells = [system]
+        for _, member in groups:
+            group = [q for q in run if member(q)]
             hits = sum(correct(q, rows[q.id].answer) for q in group)
             cells.append(f"{hits}/{len(group)}" if group else "-")
         checkable = unsupported = 0
@@ -243,12 +250,23 @@ def score(index_dir: Path) -> str:
     if retrieval_path.exists():
         rows_r = [json.loads(line) for line in _lines(retrieval_path)]
         by_id = {q.id: q for q in questions}
-        lines += ["", f"| Retriever | Page recall@{RECALL_AT} |", "|---|---|"]
-        for name in rows_r[0]["rankings"]:
-            values = [
-                recall(by_id[r["id"]], [(p[0], p[1]) for p in r["rankings"][name]]) for r in rows_r
-            ]
-            lines.append(f"| {name} | {sum(values) / len(values):.2f} |")
+        lines += [
+            "",
+            f"Page recall@{RECALL_AT}:",
+            "",
+            f"| Retriever | {' | '.join(names)} |",
+            "|---" * (len(names) + 1) + "|",
+        ]
+        for retriever in rows_r[0]["rankings"]:
+            cells = [retriever]
+            for _, member in groups:
+                values = [
+                    recall(by_id[r["id"]], [(p[0], p[1]) for p in r["rankings"][retriever]])
+                    for r in rows_r
+                    if member(by_id[r["id"]])
+                ]
+                cells.append(f"{sum(values) / len(values):.2f}" if values else "-")
+            lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 

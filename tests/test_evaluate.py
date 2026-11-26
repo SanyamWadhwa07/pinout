@@ -91,5 +91,5 @@ def test_score_rebuilds_the_tables_from_results(
 
     report = score(tmp_path / "index")
 
-    assert "| C | 1 | - | 1/1 | - | - | 1/1 | 1/2 | 5.0 |" in report
-    assert "| hybrid | 1.00 |" in report
+    assert "| C | - | 1/1 | - | - | - | 1/1 | 1/2 | 5.0 |" in report
+    assert "| hybrid | - | 1.00 | - | - | - | 1.00 |" in report
