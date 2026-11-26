@@ -7,6 +7,7 @@ from pathlib import Path
 import bm25s
 import torch
 
+from pinout.gate import readable
 from pinout.ingest import page_texts
 from pinout.schema import PageHit
 from pinout.visual import VisualIndex, maxsim
@@ -22,6 +23,19 @@ def rrf(rankings: Sequence[Sequence[int]], k: int = RRF_K) -> dict[int, float]:
     for ranking in rankings:
         for rank, item in enumerate(ranking, start=1):
             fused[item] = fused.get(item, 0.0) + 1.0 / (k + rank)
+    return fused
+
+
+def hybrid(visual: list[int], text: list[int], unreadable: set[int]) -> dict[int, float]:
+    """RRF of the visual and BM25 rankings, where BM25 abstains on pages it cannot read.
+
+    A page without a readable text layer gets no BM25 vote, so plain RRF ranks it below every
+    page both retrievers can see. On such a page the visual vote counts for both.
+    """
+    fused = rrf([visual, [i for i in text if i not in unreadable]])
+    for rank, i in enumerate(visual, start=1):
+        if i in unreadable:
+            fused[i] = 2.0 / (RRF_K + rank)
     return fused
 
 
@@ -59,6 +73,7 @@ class Library:
             for page, text in enumerate(page_texts(doc_dir), start=1):
                 self.pages.append((doc, page))
                 self.texts[(doc, page)] = text
+        self.unreadable = {i for i, p in enumerate(self.pages) if not readable(self.texts[p])}
         self.bm25 = bm25s.BM25()
         self.bm25.index(_tokens([self.texts[p] for p in self.pages]), show_progress=False)
 
@@ -75,7 +90,9 @@ class Library:
         return [int(i) for i, s in zip(ids[0], scores[0], strict=True) if s > 0]
 
     def search(self, query: str, k: int = 5, depth: int = 20) -> list[PageHit]:
-        fused = rrf([self.rank_visual(query, depth), self.rank_text(query, depth)])
+        fused = hybrid(
+            self.rank_visual(query, depth), self.rank_text(query, depth), self.unreadable
+        )
         hits = []
         for i in sorted(fused, key=lambda i: -fused[i])[:k]:
             doc, page = self.pages[i]
