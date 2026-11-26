@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from pinout.crop import cited_crop
 from pinout.ingest import page_image
 from pinout.schema import PageHit
 
@@ -21,7 +22,8 @@ if TYPE_CHECKING:
 
 INSTRUCTIONS = """\
 Electronics datasheets, searchable by page. Call search_pages, then read_page on the best hit
-to see the page as an image. Quote each value exactly as printed, with its doc and page.
+to see the page as an image. Quote each value exactly as printed, with its doc and page, and
+call cite to show the user the rows it is printed in.
 """
 
 
@@ -41,5 +43,14 @@ def build_server(library: Callable[[], Library], index_dir: Path) -> MCPServer:
         if (doc, page) not in library().texts:
             raise ToolError(f"There is no page {page} in {doc!r}; use ids from search_pages.")
         return Image(path=page_image(index_dir / doc, page))
+
+    @server.tool()
+    def cite(doc: str, page: int, value: float, quote: str = "") -> Image:
+        """Return the rows of a page that print `value`, with the value boxed, to show the
+        user where a number comes from. `quote` is the row as read, to pick between repeats.
+        The whole page comes back if the page has no text layer or does not print the value."""
+        if (doc, page) not in library().texts:
+            raise ToolError(f"There is no page {page} in {doc!r}; use ids from search_pages.")
+        return Image(data=cited_crop(index_dir / doc, page, value, quote), format="png")
 
     return server
