@@ -3,6 +3,7 @@ name = "pinout"
 version = "0.1.0"
 description = "Answers electronics datasheet questions with a cited value and the page it came from"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "SanyamWadhwa07", email = "144886629+SanyamWadhwa07@users.noreply.github.com" }
 ]
