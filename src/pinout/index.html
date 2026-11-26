@@ -36,16 +36,16 @@
     <textarea id="question" rows="2" required>Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?</textarea>
     <div class="keys">
       <div>
-        <label for="gemini">Gemini API key</label>
-        <input id="gemini" type="password" autocomplete="off" required>
-      </div>
-      <div>
-        <label for="groq">Groq API key (optional)</label>
+        <label for="groq">Groq API key</label>
         <input id="groq" type="password" autocomplete="off">
       </div>
+      <div>
+        <label for="gemini">Gemini API key</label>
+        <input id="gemini" type="password" autocomplete="off">
+      </div>
     </div>
-    <p class="hint">Free keys from Google AI Studio and Groq. They go to this local server for this
-      one question and are not stored.</p>
+    <p class="hint">One is enough; both have free tiers (console.groq.com, Google AI Studio). Keys
+      go to this local server for this one question and are not stored.</p>
     <button type="submit">Ask</button>
   </form>
   <section id="result" aria-live="polite"></section>

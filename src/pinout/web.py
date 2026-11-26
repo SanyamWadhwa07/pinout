@@ -37,9 +37,9 @@ def build_app(library: Callable[[], Library], index_dir: Path, ask: Ask) -> Star
         try:
             body = AskRequest.model_validate_json(await request.body())
         except ValidationError:
-            return JSONResponse({"error": "Send JSON with a question and a gemini_key."}, 400)
-        if not body.question.strip() or not body.gemini_key.strip():
-            return JSONResponse({"error": "A question and a Gemini key are needed."}, 400)
+            return JSONResponse({"error": "Send JSON with a question and an API key."}, 400)
+        if not body.question.strip() or not (body.gemini_key.strip() or body.groq_key.strip()):
+            return JSONResponse({"error": "A question and a Groq or Gemini key are needed."}, 400)
         try:
             return JSONResponse(await ask(body))
         except Exception as exc:  # the visitor sees why their run failed, e.g. a rejected key

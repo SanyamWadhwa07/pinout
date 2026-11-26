@@ -90,12 +90,14 @@ def _library() -> Library:
 
 
 def _keys() -> dict[str, str]:
-    """API keys from the environment or .env. Gemini is required; without Groq the planner
-    runs on Gemini too."""
-    gemini = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not gemini:
-        raise SystemExit("Set GEMINI_API_KEY in .env (a free key from Google AI Studio).")
-    return {"google": gemini, "groq": os.environ.get("GROQ_API_KEY", "")}
+    """API keys from the environment or .env. Either provider alone can plan and read pages."""
+    keys = {
+        "google": os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "",
+        "groq": os.environ.get("GROQ_API_KEY", ""),
+    }
+    if not any(keys.values()):
+        raise SystemExit("Set GROQ_API_KEY or GEMINI_API_KEY in .env (both have free tiers).")
+    return keys
 
 
 def ask(question: str) -> None:

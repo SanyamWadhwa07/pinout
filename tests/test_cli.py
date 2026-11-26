@@ -21,7 +21,7 @@ def test_eval_run_needs_a_system(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("command", [["ask", "Can a pin drive 1.2 A?"], ["eval", "run", "C"]])
-def test_a_missing_gemini_key_stops_before_loading_anything(
+def test_no_api_key_stops_before_loading_anything(
     command: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)  # no .env here
@@ -29,5 +29,5 @@ def test_a_missing_gemini_key_stops_before_loading_anything(
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("pinout.cli._library", lambda: pytest.fail("loaded the library"))
     monkeypatch.setattr("sys.argv", ["pinout", *command])
-    with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
+    with pytest.raises(SystemExit, match="GROQ_API_KEY or GEMINI_API_KEY"):
         main()

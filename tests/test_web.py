@@ -23,7 +23,7 @@ def client(tmp_path: Path, asked: list[AskRequest]) -> TestClient:
 
 def test_home_page_and_page_images(tmp_path: Path) -> None:
     web = client(tmp_path, [])
-    assert "Gemini API key" in web.get("/").text
+    assert "Groq API key" in web.get("/").text
     assert web.get("/page/esp32/52.png").headers["content-type"] == "image/png"
     assert web.get("/page/esp32/9.png").status_code == 404
 
@@ -37,12 +37,14 @@ def test_ask_passes_the_visitors_keys(tmp_path: Path) -> None:
     assert asked == [AskRequest(question="Can a pin drive 1.2 A?", gemini_key="g-key")]
 
 
-def test_ask_needs_a_question_and_a_gemini_key(tmp_path: Path) -> None:
+def test_ask_needs_a_question_and_either_key(tmp_path: Path) -> None:
     asked: list[AskRequest] = []
     web = client(tmp_path, asked)
     assert web.post("/api/ask", json={"question": "?", "gemini_key": " "}).status_code == 400
     assert web.post("/api/ask", json={"question": "?"}).status_code == 400
+    assert web.post("/api/ask", json={"question": " ", "groq_key": "q"}).status_code == 400
     assert asked == []
+    assert web.post("/api/ask", json={"question": "?", "groq_key": "q"}).status_code == 200
 
 
 def test_a_failed_run_shows_the_providers_error(tmp_path: Path) -> None:
@@ -58,7 +60,7 @@ def test_a_failed_run_shows_the_providers_error(tmp_path: Path) -> None:
 def test_a_bad_request_gets_a_clear_400(tmp_path: Path) -> None:
     asked: list[AskRequest] = []
     web = client(tmp_path, asked)
-    for body in ({"question": "?"}, {"gemini_key": "g-key"}, {"question": 3, "gemini_key": "k"}):
+    for body in ({"question": "?"}, {"groq_key": "q-key"}, {"question": 3, "groq_key": "k"}):
         response = web.post("/api/ask", json=body)
         assert response.status_code == 400
         assert isinstance(response.json()["error"], str)

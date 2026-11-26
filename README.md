@@ -33,7 +33,7 @@ Python 3.12 and [uv](https://docs.astral.sh/uv/). Everything runs on CPU.
 ```
 git clone <this repo> && cd pinout
 uv sync
-cp .env.example .env    # add a free GEMINI_API_KEY (Google AI Studio); GROQ_API_KEY is optional
+cp .env.example .env    # add a free GROQ_API_KEY (console.groq.com); GEMINI_API_KEY is optional
 uv run pinout fetch     # downloads the 11 datasheets in datasheets.toml, checks SHA-256
 uv run pinout index     # renders and embeds 434 pages, about 18 minutes on a laptop CPU
 ```
@@ -42,7 +42,7 @@ Then any of:
 
 ```
 uv run pinout ask "What is the maximum gate threshold voltage of the IRLZ44N?"
-uv run pinout web       # http://127.0.0.1:8000, each visitor brings their own Gemini key
+uv run pinout web       # http://127.0.0.1:8000, each visitor brings their own key
 claude mcp add pinout -- uv --directory /path/to/pinout run pinout mcp
 ```
 
@@ -107,9 +107,10 @@ tested (`pinout eval run A|B|C`, then `make eval`); the three runs need an estim
    layer, the value must be one the vision model read off that page in this run.
 6. **Free models with fallback.** `FallbackModel` chains free models and falls back on API
    errors, rate limits included, and on empty turns. Planner: gpt-oss-120b, then qwen3.8-27b
-   (Groq), then Gemini 3.5 Flash Lite, which plans alone if there is no Groq key. Page reader:
-   Gemini 3.8 Flash, 3.5 Flash, 3.5 Flash Lite. Every model call is cached in SQLite, so
-   rerunning a question costs nothing.
+   (both on Groq), then Gemini 3.5 Flash Lite. Page reader: qwen3.8-27b on Groq, the one free
+   Groq model that takes images, then Gemini 3.8 Flash and 3.5 Flash. A Groq key alone or a
+   Gemini key alone is enough. Groq calls wait out a rate limit rather than fail over. Every
+   model call is cached in SQLite, so rerunning a question costs nothing.
 
 ## Limitations
 
