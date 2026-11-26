@@ -26,14 +26,15 @@ def rrf(rankings: Sequence[Sequence[int]], k: int = RRF_K) -> dict[int, float]:
 
 
 def best_window(text: str, query: str, size: int = 40) -> str:
-    """The run of `size` words that contains the most distinct query terms."""
+    """The run of `size` words, starting just before a query term, with the most distinct terms.
+
+    Starting near a term rather than anywhere keeps the words after it, where values are printed.
+    """
     words = text.split()
     terms = set(_tokens([query])[0])
     lowered = [w.lower().strip(".,:;()") for w in words]
-    start = max(
-        range(max(1, len(words) - size + 1)),
-        key=lambda i: len(terms.intersection(lowered[i : i + size])),
-    )
+    starts = [max(0, i - 3) for i, w in enumerate(lowered) if w in terms] or [0]
+    start = max(starts, key=lambda i: len(terms.intersection(lowered[i : i + size])))
     return " ".join(words[start : start + size])
 
 
