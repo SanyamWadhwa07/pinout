@@ -6,9 +6,11 @@ from pydantic_ai.exceptions import ModelRateLimitError
 from pydantic_ai.usage import RunUsage
 
 from pinout.evaluate import (
+    PINOUT,
     Gold,
     Question,
     Row,
+    bootstrap,
     correct,
     matches,
     recall,
@@ -97,14 +99,27 @@ def test_score_rebuilds_the_tables_from_results(
     answer = Answer(answer="No.", claims=[claim(40, "mA", page=2), claim(12, "mA", page=2)])
     row = Row(id="b01", answer=answer, requests=5, pages=[("esp32", 2)])
     Path("results/C.jsonl").write_text(row.model_dump_json() + "\n")
-    rankings = {"hybrid": [["esp32", 1], ["esp32", 2]]}
+    rankings = {PINOUT: [["esp32", 1], ["esp32", 2]]}
     Path("results/retrieval.jsonl").write_text(json.dumps({"id": "b01", "rankings": rankings}))
+    other = {"id": "b01", "rankings": {"D": [["esp32", 1]]}}
+    Path("results/retrieval-d.jsonl").write_text(json.dumps(other))
 
     report = score(tmp_path / "index")
 
     assert "| C | - | 1/1 | - | - | - | 1/1 | 1/2 | 5.0 |" in report
     assert "| Retriever | Text (0) | Table (1) |" in report
-    assert "| hybrid | - | 1.00 | - | - | - | 1.00 |" in report
+    assert f"| {PINOUT} | - | 1.00 | - | - | - | 1.00 | [1.00, 1.00] |" in report
+    assert "| D | - | 0.00 | - | - | - | 0.00 | [0.00, 0.00] |" in report
+    assert "| D | +1.00 | [+1.00, +1.00] |" in report
+
+
+def test_bootstrap_interval_is_paired_and_fixed_by_the_seed() -> None:
+    values = [1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0]
+    mean, low, high = bootstrap(values)
+    assert mean == 0.625
+    assert low < mean < high
+    assert bootstrap(values) == (mean, low, high)
+    assert bootstrap(values, values) == (0.0, 0.0, 0.0)
 
 
 def test_stratified_subset_keeps_type_proportions_and_is_fixed_by_the_seed() -> None:

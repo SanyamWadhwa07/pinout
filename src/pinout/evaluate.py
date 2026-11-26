@@ -28,6 +28,7 @@ RESULTS = Path("results")
 TOLERANCE = 0.02  # relative; datasheet values are exact, this only absorbs float noise
 RECALL_AT = 5
 B_PAGES = 3  # page images in system B's single answer pass
+PINOUT = "B, C: Pinout hybrid"  # the retriever systems B and C use
 
 ANSWER_INSTRUCTIONS = """\
 Answer the question from the datasheet pages given, in one or two sentences. Cite every
@@ -192,7 +193,10 @@ def retrieval(questions: list[Question], library: Library, index: TextIndex) -> 
             "A: bge-small text chunks": text_pages,
             "BM25 alone": [library.pages[i] for i in library.rank_text(q.question)],
             "colSmol alone": [library.pages[i] for i in library.rank_visual(q.question)],
-            "B, C: hybrid (RRF)": [(h.doc, h.page) for h in library.search(q.question, k=20)],
+            "Pinout hybrid without part routing": [
+                (h.doc, h.page) for h in library.search(q.question, route=False)
+            ],
+            PINOUT: [(h.doc, h.page) for h in library.search(q.question)],
         }
         rows.append({"id": q.id, "rankings": {k: v[:RECALL_AT] for k, v in rankings.items()}})
     RESULTS.mkdir(exist_ok=True)
@@ -283,7 +287,7 @@ def score(index_dir: Path) -> str:
     results = {
         path.stem: {r.id: r for r in map(Row.model_validate_json, _lines(path))}
         for path in sorted(RESULTS.glob("*.jsonl"))
-        if path.stem != "retrieval"
+        if not path.stem.startswith("retrieval")
     }
     lines = [f"DatasheetQA: {len(questions)} questions; question counts in brackets."]
     if results:
@@ -294,28 +298,64 @@ def score(index_dir: Path) -> str:
             shared = [q for q in questions if q.id in common]
             lines += answer_table(f"On the {len(shared)} questions every system has run:", shared)
 
-    retrieval_path = RESULTS / "retrieval.jsonl"
-    if retrieval_path.exists():
-        rows_r = [json.loads(line) for line in _lines(retrieval_path)]
+    rankings = _rankings()
+    if rankings:
         by_id = {q.id: q for q in questions}
+        scored = {
+            name: {qid: recall(by_id[qid], pages) for qid, pages in ranked.items()}
+            for name, ranked in rankings.items()
+        }
         lines += [
             "",
-            f"Page recall@{RECALL_AT}:",
+            f"Page recall@{RECALL_AT}, with a 95% bootstrap interval over questions for All:",
             "",
-            f"| Retriever | {' | '.join(header(questions))} |",
-            "|---" * (len(groups) + 1) + "|",
+            f"| Retriever | {' | '.join(header(questions))} | All, 95% CI |",
+            "|---" * (len(groups) + 2) + "|",
         ]
-        for retriever in rows_r[0]["rankings"]:
-            cells = [retriever]
+        for name, values in scored.items():
+            cells = [name]
             for _, member in groups:
-                values = [
-                    recall(by_id[r["id"]], [(p[0], p[1]) for p in r["rankings"][retriever]])
-                    for r in rows_r
-                    if member(by_id[r["id"]])
-                ]
-                cells.append(f"{sum(values) / len(values):.2f}" if values else "-")
+                group = [v for qid, v in values.items() if member(by_id[qid])]
+                cells.append(f"{sum(group) / len(group):.2f}" if group else "-")
+            _, low, high = bootstrap(list(values.values()))
+            cells.append(f"[{low:.2f}, {high:.2f}]")
             lines.append("| " + " | ".join(cells) + " |")
+        ours = scored[PINOUT]
+        lines += [
+            "",
+            f"{PINOUT} minus each other retriever, paired over the same questions:",
+            "",
+            "| Retriever | Difference in recall@5 | 95% CI |",
+            "|---|---|---|",
+        ]
+        for name, values in scored.items():
+            if name != PINOUT:
+                ids = sorted(values.keys() & ours.keys())
+                diff, low, high = bootstrap([ours[i] for i in ids], [values[i] for i in ids])
+                lines.append(f"| {name} | {diff:+.2f} | [{low:+.2f}, {high:+.2f}] |")
     return "\n".join(lines) + "\n"
+
+
+def bootstrap(
+    values: list[float], baseline: list[float] | None = None, resamples: int = 10_000
+) -> tuple[float, float, float]:
+    """The mean of `values`, or of `values - baseline` paired question by question, and its
+    95% percentile bootstrap interval, resampling questions with a fixed seed."""
+    if baseline is not None:
+        values = [a - b for a, b in zip(values, baseline, strict=True)]
+    rng = random.Random(0)
+    means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(resamples))
+    return sum(values) / len(values), means[int(0.025 * resamples)], means[int(0.975 * resamples)]
+
+
+def _rankings() -> dict[str, dict[str, list[Page]]]:
+    """Each retriever's top pages per question, from results/retrieval*.jsonl."""
+    rankings: dict[str, dict[str, list[Page]]] = {}
+    for path in sorted(RESULTS.glob("retrieval*.jsonl")):
+        for row in map(json.loads, _lines(path)):
+            for name, pages in row["rankings"].items():
+                rankings.setdefault(name, {})[row["id"]] = [(p[0], p[1]) for p in pages]
+    return rankings
 
 
 def _lines(path: Path) -> list[str]:
