@@ -229,6 +229,7 @@ def web(port: int) -> None:
 
 
 def main() -> None:
+    os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # keep pinout's output to its own
     load_dotenv(".env")
     parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
