@@ -21,8 +21,8 @@ INDEX_HTML = Path(__file__).with_name("index.html")
 
 
 class AskRequest(BaseModel):
-    question: str
-    gemini_key: str
+    question: str = ""
+    gemini_key: str = ""
     groq_key: str = ""
 
 
@@ -35,9 +35,9 @@ def build_app(library: Callable[[], Library], index_dir: Path, ask: Ask) -> Star
 
     async def api_ask(request: Request) -> Response:
         try:
-            body = AskRequest.model_validate(await request.json())
-        except ValidationError as exc:
-            return JSONResponse({"error": exc.errors(include_url=False)}, status_code=400)
+            body = AskRequest.model_validate_json(await request.body())
+        except ValidationError:
+            return JSONResponse({"error": "Send JSON with a question and a gemini_key."}, 400)
         if not body.question.strip() or not body.gemini_key.strip():
             return JSONResponse({"error": "A question and a Gemini key are needed."}, 400)
         try:

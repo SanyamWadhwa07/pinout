@@ -53,3 +53,16 @@ def test_a_failed_run_shows_the_providers_error(tmp_path: Path) -> None:
     response = web.post("/api/ask", json={"question": "?", "gemini_key": "bad"})
     assert response.status_code == 502
     assert response.json() == {"error": "ValueError: API key not valid"}
+
+
+def test_a_bad_request_gets_a_clear_400(tmp_path: Path) -> None:
+    asked: list[AskRequest] = []
+    web = client(tmp_path, asked)
+    for body in ({"question": "?"}, {"gemini_key": "g-key"}, {"question": 3, "gemini_key": "k"}):
+        response = web.post("/api/ask", json=body)
+        assert response.status_code == 400
+        assert isinstance(response.json()["error"], str)
+    response = web.post("/api/ask", content=b"not json")
+    assert response.status_code == 400
+    assert isinstance(response.json()["error"], str)
+    assert asked == []
