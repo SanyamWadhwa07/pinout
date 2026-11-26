@@ -76,7 +76,8 @@
 
   <rect x="680" y="380" width="256" height="70" rx="8" class="box"/>
   <text x="808" y="408" text-anchor="middle" class="title">Answer</text>
-  <text x="808" y="428" text-anchor="middle" class="note">claims: value, unit, doc, page, quote</text>
+  <text x="808" y="424" text-anchor="middle" class="note">claims: value, unit, doc, page, quote</text>
+  <text x="808" y="441" text-anchor="middle" class="note">+ a crop of the rows, value boxed</text>
   <path d="M880 346 V376" class="line"/>
   <text x="888" y="366" class="note">passes</text>
 </svg>
