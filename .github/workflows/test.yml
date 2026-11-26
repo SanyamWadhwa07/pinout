@@ -14,7 +14,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: uv sync --locked
+        run: |
+          uv sync --locked
+          uv run python -c "import torch; assert torch.__version__.endswith('+cpu'), torch.__version__"
       - name: Lint
         run: |
           uv run ruff check .
