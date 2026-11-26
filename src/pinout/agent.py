@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
+from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext, UsageLimits
+from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models import Model
 
 from pinout.compute import compute as unit_compute
@@ -45,6 +47,7 @@ class Deps:
     index_dir: Path
     reader: Agent[None, Reading]
     read: dict[Page, set[float]] = field(default_factory=dict)
+    rejected: list[str] = field(default_factory=list)  # the gate's reason for each retry
 
 
 def build_reader(model: Model) -> Agent[None, Reading]:
@@ -92,7 +95,34 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
     def gate(ctx: RunContext[Deps], answer: Answer) -> Answer:
         issues = problems(answer, ctx.deps.read, ctx.deps.library.texts)
         if issues:
+            ctx.deps.rejected.append("\n".join(issues))
             raise ModelRetry("\n".join(issues))
         return answer
 
     return agent
+
+
+async def run_events(
+    agent: Agent[Deps, Answer], question: str, deps: Deps, max_requests: int
+) -> AsyncIterator[dict[str, Any]]:
+    """Run the agent and yield what it does as it does it.
+
+    `{"type": "step", "text": ...}` for each tool call, `{"type": "rejected", "text": ...}`
+    each time the gate sends the answer back, and last `{"type": "answer", "answer": Answer,
+    "requests": int}`.
+    """
+    limits = UsageLimits(request_limit=max_requests)
+    reported = 0
+    async with agent.iter(question, deps=deps, usage_limits=limits) as run:
+        async for node in run:
+            for reason in deps.rejected[reported:]:
+                yield {"type": "rejected", "text": reason}
+            reported = len(deps.rejected)
+            if Agent.is_call_tools_node(node):
+                for part in node.model_response.parts:
+                    if isinstance(part, ToolCallPart) and part.tool_name in TOOLS:
+                        step = f"{part.tool_name}({part.args_as_json_str()})"
+                        yield {"type": "step", "text": step}
+    if run.result is None:
+        raise RuntimeError("the agent run ended without a result")
+    yield {"type": "answer", "answer": run.result.output, "requests": run.result.usage.requests}

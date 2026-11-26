@@ -11,7 +11,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from pinout.agent import Deps, build_agent, build_reader
+from pinout.agent import Deps, build_agent, build_reader, run_events
 from pinout.schema import Answer, Claim
 
 TEXTS = {("esp32", 5): "IOH High-level source current VDD = 3.3 V 40 mA"}
@@ -65,3 +65,23 @@ async def test_agent_gives_up_after_the_output_retry_budget(deps: Deps) -> None:
 
     with pytest.raises(Exception, match="retries"):
         await build_agent(FunctionModel(model)).run("Can a pin drive 1.2 A?", deps=deps)
+
+
+async def test_run_events_reports_each_step_and_each_rejection_in_order(deps: Deps) -> None:
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        output_tool = info.output_tools[0].name
+        calls = [p for m in messages if isinstance(m, ModelResponse) for p in m.parts]
+        if len(calls) == 1:  # the first answer was sent back: read the page, then answer again
+            return ModelResponse(
+                parts=[ToolCallPart("read_page", {"doc": "esp32", "page": 5, "question": "IOH"})]
+            )
+        return ModelResponse(parts=[ToolCallPart(output_tool, FINAL)])
+
+    agent = build_agent(FunctionModel(model))
+    events = [e async for e in run_events(agent, "Can a pin drive 1.2 A?", deps, max_requests=10)]
+
+    assert [e["type"] for e in events] == ["rejected", "step", "answer"]
+    assert "esp32 page 5 was not read" in events[0]["text"]
+    assert events[1]["text"].startswith("read_page(")
+    assert events[2]["answer"].claims[0].value == 40
+    assert deps.rejected == [events[0]["text"]]

@@ -11,12 +11,11 @@ import re
 import time
 import tomllib
 import urllib.request
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dotenv import load_dotenv
-from pydantic_ai import Agent, AgentRunResult, UsageLimits
-from pydantic_ai.messages import ToolCallPart
 
 from pinout.ingest import ingest, page_image
 from pinout.schema import Answer
@@ -27,6 +26,7 @@ if TYPE_CHECKING:
 DATA = Path("data")
 INDEX = DATA / "index"
 CACHE = DATA / "cache.sqlite"
+CROPS = DATA / "crops"
 # 512 px instead of the model's 2048: one image tile a page (75 vectors) instead of up to 17.
 # Measured on an i5-13500H with 8 threads: 2.4 s/page at 512 px, 10 s at 1024.
 LONGEST_EDGE = 512
@@ -138,7 +138,8 @@ def _keys() -> dict[str, str]:
 
 
 def ask(question: str) -> None:
-    from pinout.agent import TOOLS, Deps, build_agent, build_reader
+    from pinout.agent import Deps, build_agent, build_reader, run_events
+    from pinout.crop import cited_crop
     from pinout.models import PLANNER, VISION, chain
 
     keys = _keys()
@@ -146,24 +147,27 @@ def ask(question: str) -> None:
     agent = build_agent(chain(PLANNER, CACHE, keys))
     deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
 
-    async def run() -> AgentRunResult[Answer]:
-        limits = UsageLimits(request_limit=MAX_REQUESTS)
-        async with agent.iter(question, deps=deps, usage_limits=limits) as steps:
-            async for node in steps:
-                if Agent.is_call_tools_node(node):
-                    for part in node.model_response.parts:
-                        if isinstance(part, ToolCallPart) and part.tool_name in TOOLS:
-                            print(f"  > {part.tool_name}({part.args_as_json_str()})", flush=True)
-        if steps.result is None:
-            raise RuntimeError("the agent run ended without a result")
-        return steps.result
+    async def run() -> dict[str, Any]:
+        async for event in run_events(agent, question, deps, MAX_REQUESTS):
+            if event["type"] == "step":
+                print(f"  > {event['text']}", flush=True)
+            elif event["type"] == "rejected":
+                reason = event["text"].replace("\n", "\n    ")
+                print(f"  ! the gate sent the answer back:\n    {reason}", flush=True)
+            else:
+                return event
+        raise RuntimeError("the agent run ended without an answer")
 
     result = asyncio.run(run())
-    answer = result.output
+    answer: Answer = result["answer"]
     print(f"\n{answer.answer}\n")
+    CROPS.mkdir(parents=True, exist_ok=True)
     for claim in answer.claims:
+        crop = CROPS / f"{claim.doc}-p{claim.page}-{claim.value:g}.png"
+        crop.write_bytes(cited_crop(INDEX / claim.doc, claim.page, claim.value, claim.quote))
         print(f'  {claim.value:g} {claim.unit}  ({claim.doc} p.{claim.page})  "{claim.quote}"')
-    print(f"\n{result.usage.requests} model requests, pages read: {sorted(deps.read)}")
+        print(f"      {crop.as_posix()}")
+    print(f"\n{result['requests']} model requests, pages read: {sorted(deps.read)}")
 
 
 def evaluate(step: str, system: str | None, limit: int | None, subset: int | None) -> None:
@@ -208,31 +212,17 @@ def mcp() -> None:
 
 def web(port: int) -> None:
     import uvicorn
-    from pydantic_ai.messages import ModelResponse
 
-    from pinout.agent import TOOLS, Deps, build_agent, build_reader
+    from pinout.agent import Deps, build_agent, build_reader, run_events
     from pinout.models import PLANNER, VISION, chain
     from pinout.web import AskRequest, build_app
 
-    async def answer(body: AskRequest) -> dict[str, Any]:
+    def answer(body: AskRequest) -> AsyncIterator[dict[str, Any]]:
         keys = {"google": body.gemini_key, "groq": body.groq_key}
         reader = build_reader(chain(VISION, CACHE, keys))
         deps = Deps(library=_library(), index_dir=INDEX, reader=reader)
-        result = await build_agent(chain(PLANNER, CACHE, keys)).run(
-            body.question, deps=deps, usage_limits=UsageLimits(request_limit=MAX_REQUESTS)
-        )
-        steps = [
-            f"{part.tool_name}({part.args_as_json_str()})"
-            for message in result.all_messages()
-            if isinstance(message, ModelResponse)
-            for part in message.parts
-            if isinstance(part, ToolCallPart) and part.tool_name in TOOLS
-        ]
-        return {
-            "answer": result.output.model_dump(),
-            "steps": steps,
-            "requests": result.usage.requests,
-        }
+        agent = build_agent(chain(PLANNER, CACHE, keys))
+        return run_events(agent, body.question, deps, MAX_REQUESTS)
 
     print(f"Pinout on http://127.0.0.1:{port}")
     uvicorn.run(build_app(_library, INDEX, answer), host="127.0.0.1", port=port)

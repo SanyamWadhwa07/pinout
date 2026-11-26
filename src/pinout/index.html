@@ -20,11 +20,13 @@
   #result { margin-top: 32px; }
   .answer { font-size: 19px; }
   .steps { padding-left: 20px; color: var(--muted); font: 13px/1.6 ui-monospace, monospace; word-break: break-word; }
-  .claim { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
-  .claim img { width: 120px; border: 1px solid var(--line); border-radius: 4px; }
+  h2 { margin: 24px 0 4px; font-size: 15px; color: var(--muted); }
+  .claim { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .claim img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .steps .rejected { color: var(--bad); white-space: pre-wrap; }
   .value { font-size: 20px; font-weight: 700; }
   .error { color: var(--bad); }
-  @media (max-width: 560px) { .keys { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .keys, .claim { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -60,11 +62,49 @@ function el(tag, attrs, text) {
   return node;
 }
 
+function claimRow(claim) {
+  const page = `/page/${encodeURIComponent(claim.doc)}/${claim.page}.png`;
+  const query = new URLSearchParams({ value: claim.value, quote: claim.quote });
+  const link = el("a", { href: page, target: "_blank", title: "Open the whole page" });
+  link.append(el("img", {
+    src: `/crop/${encodeURIComponent(claim.doc)}/${claim.page}.png?${query}`,
+    alt: `The rows of ${claim.doc} page ${claim.page} that print ${claim.value} ${claim.unit}`,
+  }));
+  const text = el("div", { className: "cite" });
+  text.append(
+    el("div", { className: "value" }, `${claim.value} ${claim.unit}`),
+    el("div", {}, `${claim.doc}, page ${claim.page}`),
+    el("div", { className: "hint" }, claim.quote),
+  );
+  const row = el("div", { className: "claim" });
+  row.append(text, link);
+  return row;
+}
+
+// Each line of the response is one event: a tool call, a gate rejection, the answer or an error.
+function show(event, steps, status) {
+  if (event.type === "step") {
+    steps.append(el("li", {}, event.text));
+  } else if (event.type === "rejected") {
+    steps.append(el("li", { className: "rejected" }, `The gate sent the answer back: ${event.text}`));
+  } else if (event.type === "answer") {
+    status.remove();
+    const parts = [el("p", { className: "answer" }, event.answer.answer)];
+    event.answer.claims.forEach((claim) => parts.push(claimRow(claim)));
+    parts.push(el("p", { className: "hint" }, `${event.requests} model requests.`));
+    result.prepend(...parts);
+  } else if (event.type === "error") {
+    status.replaceWith(el("p", { className: "error" }, event.text));
+  }
+}
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = form.querySelector("button");
   button.disabled = true;
-  result.replaceChildren(el("p", {}, "Searching and reading pages. This takes 10 to 60 seconds."));
+  const status = el("p", { className: "hint" }, "Searching and reading pages. Each step shows up as it happens.");
+  const steps = el("ol", { className: "steps" });
+  result.replaceChildren(status, el("h2", {}, "Steps"), steps);
   try {
     const response = await fetch("/api/ask", {
       method: "POST",
@@ -75,29 +115,19 @@ form.addEventListener("submit", async (event) => {
         groq_key: document.getElementById("groq").value,
       }),
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : JSON.stringify(data.error));
-    const steps = el("ol", { className: "steps" });
-    data.steps.forEach((step) => steps.append(el("li", {}, step)));
-    const parts = [el("p", { className: "answer" }, data.answer.answer)];
-    data.answer.claims.forEach((claim) => {
-      const src = `/page/${encodeURIComponent(claim.doc)}/${claim.page}.png`;
-      const link = el("a", { href: src, target: "_blank" });
-      link.append(el("img", { src, alt: `${claim.doc} page ${claim.page}` }));
-      const text = el("div");
-      text.append(
-        el("div", { className: "value" }, `${claim.value} ${claim.unit}`),
-        el("div", {}, `${claim.doc}, page ${claim.page}`),
-        el("div", { className: "hint" }, claim.quote),
-      );
-      const row = el("div", { className: "claim" });
-      row.append(link, text);
-      parts.push(row);
-    });
-    parts.push(el("p", { className: "hint" }, `${data.requests} model requests. Steps:`), steps);
-    result.replaceChildren(...parts);
+    if (!response.ok) throw new Error((await response.json()).error);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffered = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffered += value;
+      const lines = buffered.split("\n");
+      buffered = lines.pop();
+      lines.filter(Boolean).forEach((line) => show(JSON.parse(line), steps, status));
+    }
   } catch (error) {
-    result.replaceChildren(el("p", { className: "error" }, error.message));
+    status.replaceWith(el("p", { className: "error" }, error.message));
   } finally {
     button.disabled = false;
   }
