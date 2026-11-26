@@ -1,0 +1,43 @@
+name: Wrong answer
+description: Pinout gave a wrong value, cited the wrong page, or found nothing.
+labels: ["wrong answer"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The exact question you asked.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Pinout's output
+      description: The full output of `pinout ask`, including the tool calls and the claims.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: correct
+    attributes:
+      label: Correct answer
+      description: The right value, the datasheet, and the page it is printed on.
+      placeholder: 40 mA, ESP32 datasheet v5.3, page 52 (Table 5-3)
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it went wrong, if you can tell
+      options:
+        - Search did not find the right page
+        - It read the right page but got the value wrong
+        - It cited a page it did not read, or a value not on the page
+        - The arithmetic or the conclusion was wrong
+        - Not sure
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: Pinout version, and the models in the run if you changed them.
+      placeholder: Pinout 0.1.0, Groq free tier
