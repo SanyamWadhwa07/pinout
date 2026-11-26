@@ -13,16 +13,22 @@ from pydantic_ai.providers.groq import GroqProvider
 
 from pinout.cache import CachedModel
 
-# Checked against both keys' model lists on 2026-11-26. Gemini 2.5 models are closed to new keys.
+# Checked against both providers' model lists on 2026-11-26. qwen3.8-27b is the one Groq model
+# that takes images; Gemini 2.5 models are closed to new keys.
 PLANNER = ("groq:openai/gpt-oss-120b", "groq:qwen/qwen3.8-27b", "google:gemini-3.5-flash-lite")
-VISION = ("google:gemini-3.8-flash", "google:gemini-3.5-flash", "google:gemini-3.5-flash-lite")
+VISION = ("groq:qwen/qwen3.8-27b", "google:gemini-3.8-flash", "google:gemini-3.5-flash")
+# Groq's free tier allows 8000 tokens a minute and a page image costs about 1850, so a 429 is
+# routine; its SDK waits out the retry-after header instead of failing over to the next model.
+GROQ_RETRIES = 6
 
 
 def _model(spec: str, keys: dict[str, str]) -> Model:
     provider, name = spec.split(":", 1)
     key = keys[provider]
     if provider == "groq":
-        return GroqModel(name, provider=GroqProvider(api_key=key))
+        return GroqModel(
+            name, provider=GroqProvider(api_key=key), settings={"max_retries": GROQ_RETRIES}
+        )
     return GoogleModel(name, provider=GoogleProvider(api_key=key))
 
 
