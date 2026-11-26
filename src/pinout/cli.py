@@ -53,9 +53,12 @@ def index() -> None:
     visual = VisualIndex(LONGEST_EDGE)
     total_pages, total_seconds = 0, 0.0
     for sheet in _datasheets():
-        doc_dir = INDEX / sheet["id"]
-        pages = ingest(DATA / f"{sheet['id']}.pdf", doc_dir)
         name = sheet["id"]
+        doc_dir = INDEX / name
+        if (doc_dir / "visual.pt").exists():
+            print(f"{name}: already indexed")
+            continue
+        pages = ingest(DATA / f"{name}.pdf", doc_dir)
         start = time.perf_counter()
         embeddings = []
         for n, png in enumerate(sorted((doc_dir / "pages").glob("*.png")), start=1):
@@ -66,7 +69,8 @@ def index() -> None:
         print(f"\r{name}: {pages} pages, {seconds / pages:.2f} s/page")
         total_pages += pages
         total_seconds += seconds
-    print(f"all: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
+    if total_pages:
+        print(f"all new: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
 
 
 def ask(question: str) -> None:
