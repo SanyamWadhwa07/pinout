@@ -55,7 +55,7 @@ async def test_agent_is_sent_back_to_read_the_page_it_cited(deps: Deps) -> None:
     result = await build_agent(FunctionModel(model)).run("Can a pin drive 1.2 A?", deps=deps)
 
     assert len(retries) == 1 and "esp32 page 5 was not read" in retries[0]
-    assert deps.read == {("esp32", 5)}
+    assert deps.read == {("esp32", 5): {40.0}}
     assert result.output.claims[0].value == 40
 
 

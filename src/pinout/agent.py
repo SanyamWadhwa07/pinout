@@ -10,7 +10,7 @@ from pydantic_ai import Agent, BinaryContent, ModelRetry, RunContext
 from pydantic_ai.models import Model
 
 from pinout.compute import compute as unit_compute
-from pinout.gate import problems
+from pinout.gate import Page, problems
 from pinout.ingest import page_image
 from pinout.schema import Answer, PageHit, Reading
 
@@ -44,7 +44,7 @@ class Deps:
     library: Library
     index_dir: Path
     reader: Agent[None, Reading]
-    read: set[tuple[str, int]] = field(default_factory=set)
+    read: dict[Page, set[float]] = field(default_factory=dict)
 
 
 def build_reader(model: Model) -> Agent[None, Reading]:
@@ -74,8 +74,11 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
         result = await ctx.deps.reader.run(
             [question, BinaryContent(data=image, media_type="image/png")], usage=ctx.usage
         )
-        ctx.deps.read.add((doc, page))
-        return result.output
+        reading = result.output
+        values = ctx.deps.read.setdefault((doc, page), set())
+        if reading.found and reading.value is not None:
+            values.add(abs(reading.value))
+        return reading
 
     @agent.tool_plain
     def compute(expr: str) -> str:
