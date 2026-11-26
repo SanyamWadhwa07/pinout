@@ -43,14 +43,16 @@ def locate(words: list[Word], value: float, quote: str) -> tuple[Word, list[Word
 def cited_crop(doc_dir: Path, page: int, value: float, quote: str) -> bytes:
     """PNG of the rows around `value` on `page`, the value boxed; the whole page as a fallback."""
     image = Image.open(page_image(doc_dir, page)).convert("RGB")
-    found = locate(page_words(doc_dir, page), value, quote)
+    words = page_words(doc_dir, page)
+    found = locate(words, value, quote)
     if found:
         word, row = found
         line = word[4] - word[2]
         left = min(w[1] for w in row) - PAD
-        top = min(w[2] for w in row) - LINES_ABOVE * line - PAD
         right = max(w[3] for w in row) + PAD
-        bottom = max(w[4] for w in row) + LINES_BELOW * line + PAD
+        across = [w for w in words if w[1] < right and w[3] > left]
+        top = _clear(across, min(w[2] for w in row) - LINES_ABOVE * line - PAD, -1)
+        bottom = _clear(across, max(w[4] for w in row) + LINES_BELOW * line + PAD, 1)
         box = (max(0, left), max(0, top), min(image.width, right), min(image.height, bottom))
         overlay = Image.new("RGBA", image.size)
         draw = ImageDraw.Draw(overlay)
@@ -61,6 +63,20 @@ def cited_crop(doc_dir: Path, page: int, value: float, quote: str) -> bytes:
     out = io.BytesIO()
     image.save(out, format="PNG")
     return out.getvalue()
+
+
+def _clear(words: list[Word], edge: float, direction: int) -> float:
+    """Move a crop edge up (-1) or down (1) until it cuts through no word.
+
+    Table cells set lines at different heights, so clearing one word can land the edge
+    inside another; repeat until it is clear.
+    """
+    while cut := [w for w in words if w[2] < edge < w[4]]:
+        if direction < 0:
+            edge = min(w[2] for w in cut) - PAD / 2
+        else:
+            edge = max(w[4] for w in cut) + PAD / 2
+    return edge
 
 
 def _same_row(a: Word, b: Word) -> bool:

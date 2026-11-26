@@ -58,5 +58,12 @@ def test_crop_is_the_rows_around_the_value(tmp_path: Path) -> None:
     assert height > 20 * 4  # the row and a few lines above it
 
 
+def test_crop_edges_do_not_cut_through_a_line_of_text(tmp_path: Path) -> None:
+    # The band reaches 4 lines (80 px) and 16 px of padding above the 40 row, to y = 104,
+    # inside the Low-level row (100 to 120): the crop takes that whole row, from y = 92.
+    png = cited_crop(page(tmp_path, WORDS), 1, 40, "High-level source current")
+    assert size(png) == (546 - 4, 276 - 92)
+
+
 def test_a_page_without_word_boxes_is_returned_whole(tmp_path: Path) -> None:
     assert size(cited_crop(page(tmp_path, []), 1, 40, "source current")) == (600, 800)
