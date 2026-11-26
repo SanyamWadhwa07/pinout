@@ -1,6 +1,7 @@
 """Hybrid page search: colSmol late interaction and BM25, fused by reciprocal rank."""
 
 import logging
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -53,10 +54,23 @@ def best_window(text: str, query: str, size: int = 40) -> str:
 
 
 def _tokens(texts: list[str]) -> list[list[str]]:
+    """BM25 tokens, plus the letter and digit runs of each mixed token, so `74HC595` matches
+    `SN74HC595` and `BC337` stays apart from `BC338`."""
     tokens: list[list[str]] = bm25s.tokenize(
         texts, stopwords="en", return_ids=False, show_progress=False
     )
-    return tokens
+    return [[*words, *(p for w in words for p in _runs(w))] for words in tokens]
+
+
+def _runs(word: str) -> list[str]:
+    runs = re.findall(r"[a-z]+|[0-9]+", word)
+    return runs if len(runs) > 1 else []
+
+
+def part_numbers(text: str) -> set[str]:
+    """Words that look like part numbers: letters and digits mixed, at least 4 long."""
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return {w for w in words if len(w) >= 4 and re.search(r"\d", w) and re.search(r"[a-z]", w)}
 
 
 class Library:
@@ -74,8 +88,21 @@ class Library:
                 self.pages.append((doc, page))
                 self.texts[(doc, page)] = text
         self.unreadable = {i for i, p in enumerate(self.pages) if not readable(self.texts[p])}
+        self.parts = {doc: part_numbers(doc) for doc in docs}
+        # A spec table rarely names its own part; the datasheet id in front of every page does.
         self.bm25 = bm25s.BM25()
-        self.bm25.index(_tokens([self.texts[p] for p in self.pages]), show_progress=False)
+        self.bm25.index(
+            _tokens([f"{d} {self.texts[(d, p)]}" for d, p in self.pages]), show_progress=False
+        )
+
+    def named(self, query: str) -> set[str]:
+        """The datasheets whose part number the query names, e.g. `BC337` or `CMLT3820G`."""
+        asked = part_numbers(query)
+        return {
+            doc
+            for doc, parts in self.parts.items()
+            if any(a in p or p in a for a in asked for p in parts)
+        }
 
     def rank_visual(self, query: str, depth: int = 20) -> list[int]:
         """Indexes into `pages`, best colSmol MaxSim score first."""
@@ -89,10 +116,14 @@ class Library:
         )
         return [int(i) for i, s in zip(ids[0], scores[0], strict=True) if s > 0]
 
-    def search(self, query: str, k: int = 5, depth: int = 20) -> list[PageHit]:
-        fused = hybrid(
-            self.rank_visual(query, depth), self.rank_text(query, depth), self.unreadable
-        )
+    def search(self, query: str, k: int = 5, depth: int = 20, route: bool = True) -> list[PageHit]:
+        """The best `k` pages. A query that names a part searches only that part's datasheets."""
+        visual, text = self.rank_visual(query, len(self.pages)), self.rank_text(query, depth * 5)
+        named = self.named(query) if route else set()
+        if named:
+            visual = [i for i in visual if self.pages[i][0] in named]
+            text = [i for i in text if self.pages[i][0] in named]
+        fused = hybrid(visual[:depth], text[:depth], self.unreadable)
         hits = []
         for i in sorted(fused, key=lambda i: -fused[i])[:k]:
             doc, page = self.pages[i]
