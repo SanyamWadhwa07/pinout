@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -63,6 +64,22 @@ class Row(BaseModel):
 def load_questions() -> list[Question]:
     lines = QUESTIONS.read_text(encoding="utf-8").splitlines()
     return [Question.model_validate_json(line) for line in lines]
+
+
+def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[Question]:
+    """`n` questions drawn at random with a fixed seed, split across question types in
+    proportion to the full set (largest remainder), returned in file order."""
+    by_type: dict[str, list[Question]] = {}
+    for q in questions:
+        by_type.setdefault(q.type, []).append(q)
+    shares = {t: n * len(qs) / len(questions) for t, qs in by_type.items()}
+    counts = {t: int(share) for t, share in shares.items()}
+    by_remainder = sorted(shares, key=lambda t: (counts[t] - shares[t], t))
+    for t in by_remainder[: n - sum(counts.values())]:
+        counts[t] += 1
+    rng = random.Random(seed)
+    chosen = {q.id for t in sorted(by_type) for q in rng.sample(by_type[t], counts[t])}
+    return [q for q in questions if q.id in chosen]
 
 
 def answer_agent(model: Model) -> Agent[None, Answer]:
@@ -215,39 +232,56 @@ def score(index_dir: Path) -> str:
         ),
         ("All", lambda q: True),
     ]
-    names = [f"{name} ({sum(map(member, questions))})" for name, member in groups]
-    lines = [f"DatasheetQA: {len(questions)} questions; question counts in brackets."]
 
-    systems = sorted(p.stem for p in RESULTS.glob("*.jsonl") if p.stem != "retrieval")
-    if systems:
-        lines += [
+    def header(qs: list[Question]) -> list[str]:
+        return [f"{name} ({sum(map(member, qs))})" for name, member in groups]
+
+    def answer_table(heading: str, qs: list[Question]) -> list[str]:
+        names = header(qs)
+        out = [
             "",
-            "Answers correct, out of the questions each system has run:",
+            heading,
             "",
             f"| System | {' | '.join(names)} | Unsupported claims | Calls per question |",
             "|---" * (len(names) + 3) + "|",
         ]
-    for system in systems:
-        rows = {r.id: r for r in map(Row.model_validate_json, _lines(RESULTS / f"{system}.jsonl"))}
-        run = [q for q in questions if q.id in rows]
-        cells = [system]
-        for _, member in groups:
-            group = [q for q in run if member(q)]
-            hits = sum(correct(q, rows[q.id].answer) for q in group)
-            cells.append(f"{hits}/{len(group)}" if group else "-")
-        checkable = unsupported = 0
-        for row in rows.values():
-            for claim in row.answer.claims if row.answer else []:
-                cited = (claim.doc, claim.page)
-                if cited not in texts:
-                    checkable += 1
-                    unsupported += 1
-                elif readable(texts[cited]):
-                    checkable += 1
-                    unsupported += abs(claim.value) not in numbers_on(texts[cited])
-        cells.append(f"{unsupported}/{checkable}" if checkable else "-")
-        cells.append(f"{sum(rows[q.id].requests for q in run) / len(run):.1f}" if run else "-")
-        lines.append("| " + " | ".join(cells) + " |")
+        for system, rows in results.items():
+            run = [q for q in qs if q.id in rows]
+            cells = [system]
+            for _, member in groups:
+                group = [q for q in run if member(q)]
+                hits = sum(correct(q, rows[q.id].answer) for q in group)
+                cells.append(f"{hits}/{len(group)}" if group else "-")
+            checkable = unsupported = 0
+            for q in run:
+                answer = rows[q.id].answer
+                for claim in answer.claims if answer else []:
+                    cited = (claim.doc, claim.page)
+                    if cited not in texts:
+                        checkable += 1
+                        unsupported += 1
+                    elif readable(texts[cited]):
+                        checkable += 1
+                        unsupported += abs(claim.value) not in numbers_on(texts[cited])
+            cells.append(f"{unsupported}/{checkable}" if checkable else "-")
+            calls = sum(rows[q.id].requests for q in run) / len(run) if run else None
+            cells.append(f"{calls:.1f}" if calls is not None else "-")
+            out.append("| " + " | ".join(cells) + " |")
+        return out
+
+    results = {
+        path.stem: {r.id: r for r in map(Row.model_validate_json, _lines(path))}
+        for path in sorted(RESULTS.glob("*.jsonl"))
+        if path.stem != "retrieval"
+    }
+    lines = [f"DatasheetQA: {len(questions)} questions; question counts in brackets."]
+    if results:
+        heading = "Answers correct, out of the questions each system has run:"
+        lines += answer_table(heading, questions)
+        common = set.intersection(*(set(rows) for rows in results.values()))
+        if any(set(rows) != common for rows in results.values()):
+            shared = [q for q in questions if q.id in common]
+            lines += answer_table(f"On the {len(shared)} questions every system has run:", shared)
 
     retrieval_path = RESULTS / "retrieval.jsonl"
     if retrieval_path.exists():
@@ -257,8 +291,8 @@ def score(index_dir: Path) -> str:
             "",
             f"Page recall@{RECALL_AT}:",
             "",
-            f"| Retriever | {' | '.join(names)} |",
-            "|---" * (len(names) + 1) + "|",
+            f"| Retriever | {' | '.join(header(questions))} |",
+            "|---" * (len(groups) + 1) + "|",
         ]
         for retriever in rows_r[0]["rankings"]:
             cells = [retriever]

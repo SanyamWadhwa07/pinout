@@ -4,7 +4,17 @@ from pathlib import Path
 import pytest
 from pydantic_ai.usage import RunUsage
 
-from pinout.evaluate import Gold, Question, Row, correct, matches, recall, run_system, score
+from pinout.evaluate import (
+    Gold,
+    Question,
+    Row,
+    correct,
+    matches,
+    recall,
+    run_system,
+    score,
+    stratified_subset,
+)
 from pinout.gate import Page
 from pinout.schema import Answer, Claim
 
@@ -94,3 +104,48 @@ def test_score_rebuilds_the_tables_from_results(
     assert "| C | - | 1/1 | - | - | - | 1/1 | 1/2 | 5.0 |" in report
     assert "| Retriever | Text (0) | Table (1) |" in report
     assert "| hybrid | - | 1.00 | - | - | - | 1.00 |" in report
+
+
+def test_stratified_subset_keeps_type_proportions_and_is_fixed_by_the_seed() -> None:
+    sizes = {"text": 13, "table": 21, "diagram": 8}
+    questions = [
+        Question(id=f"{t}{i}", type=t, question="?", answers=[ESP32])
+        for t, n in sizes.items()
+        for i in range(n)
+    ]
+    subset = stratified_subset(questions, 12)
+    assert [q.type for q in subset].count("text") == 4
+    assert [q.type for q in subset].count("table") == 6
+    assert [q.type for q in subset].count("diagram") == 2
+    assert subset == stratified_subset(questions, 12)
+    assert subset == [q for q in questions if q in subset]
+    assert subset != stratified_subset(questions, 12, seed=1)
+
+
+def test_score_compares_systems_on_the_questions_they_share(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("eval").mkdir()
+    Path("results").mkdir()
+    (tmp_path / "index" / "esp32").mkdir(parents=True)
+    (tmp_path / "index" / "esp32" / "text.json").write_text(json.dumps(["IOH 40 mA"]))
+    gold = ESP32.model_copy(update={"pages": [1]})
+    qs = [Question(id=i, type="table", question="?", answers=[gold]) for i in ("a", "b")]
+    Path("eval/datasheetqa.jsonl").write_text("".join(q.model_dump_json() + "\n" for q in qs))
+    right = Answer(answer="No.", claims=[claim(40, "mA", page=1)])
+    wrong = Answer(answer="No.", claims=[claim(12, "mA", page=1)])
+    a_rows = [
+        Row(id="a", answer=wrong, requests=1, pages=[]),
+        Row(id="b", answer=right, requests=1, pages=[]),
+    ]
+    Path("results/A.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in a_rows))
+    Path("results/C.jsonl").write_text(
+        Row(id="a", answer=right, requests=9, pages=[]).model_dump_json()
+    )
+
+    report = score(tmp_path / "index")
+
+    shared = report.split("On the 1 questions every system has run:")[1]
+    assert "| A | - | 0/1 | - | - | - | 0/1 | 1/1 | 1.0 |" in shared
+    assert "| C | - | 1/1 | - | - | - | 1/1 | 0/1 | 9.0 |" in shared

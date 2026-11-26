@@ -129,7 +129,7 @@ def ask(question: str) -> None:
     print(f"\n{result.usage.requests} model requests, pages read: {sorted(deps.read)}")
 
 
-def evaluate(step: str, system: str | None, limit: int | None) -> None:
+def evaluate(step: str, system: str | None, limit: int | None, subset: int | None) -> None:
     from pinout import evaluate as ev
 
     if step == "score":
@@ -143,6 +143,8 @@ def evaluate(step: str, system: str | None, limit: int | None) -> None:
 
     keys = _keys() if step == "run" else {}
     questions = ev.load_questions()[:limit]
+    if subset:
+        questions = ev.stratified_subset(questions, subset)
     library = _library()
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts))
@@ -213,6 +215,9 @@ def main() -> None:
     eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
     eval_parser.add_argument("--limit", type=int, help="only the first N questions")
+    eval_parser.add_argument(
+        "--subset", type=int, help="N questions stratified by type, fixed seed (C runs on 12)"
+    )
     args = parser.parse_args()
     if args.command == "fetch":
         fetch()
@@ -225,6 +230,6 @@ def main() -> None:
     elif args.command == "eval":
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B or C")
-        evaluate(args.step, args.system, args.limit)
+        evaluate(args.step, args.system, args.limit, args.subset)
     else:
         ask(args.question)
