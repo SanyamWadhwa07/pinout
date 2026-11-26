@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Pinout</title>
+  <g fill="#0b6b47">
+    <rect x="16" y="10" width="32" height="44" rx="4"/>
+    <rect x="6" y="16" width="10" height="4" rx="1"/>
+    <rect x="6" y="26" width="10" height="4" rx="1"/>
+    <rect x="6" y="36" width="10" height="4" rx="1"/>
+    <rect x="6" y="46" width="10" height="4" rx="1"/>
+    <rect x="48" y="16" width="10" height="4" rx="1"/>
+    <rect x="48" y="26" width="10" height="4" rx="1"/>
+    <rect x="48" y="36" width="10" height="4" rx="1"/>
+    <rect x="48" y="46" width="10" height="4" rx="1"/>
+  </g>
+  <circle cx="23" cy="17" r="2.5" fill="#ffffff"/>
+  <rect x="26" y="34" width="12" height="8" rx="1" fill="none" stroke="#ffffff" stroke-width="2"/>
+</svg>

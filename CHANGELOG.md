@@ -28,6 +28,10 @@ All notable changes to Pinout are documented here. The format follows
   back as it happens; the web app streams them as newline-delimited JSON.
 - `pinout index <folder>` indexes your own PDFs, with time left shown as it goes, and resumes
   at the next page after a stop.
+- One-line install: `uv tool install git+https://github.com/SanyamWadhwa07/pinout && pinout
+  index`. Pinout keeps its data in `~/.pinout` (or `PINOUT_HOME`), so it runs from any folder,
+  and `pinout index` downloads any datasheet it is missing. On Linux, torch comes from
+  PyTorch's CPU index instead of the CUDA build.
 - `pinout eval run C --subset 12`: a fixed 12-question subset, stratified by question type,
   for the system that costs the most tokens. A run stops at a daily rate limit and resumes
   where it stopped.

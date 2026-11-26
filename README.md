@@ -1,15 +1,75 @@
-# Pinout
+<p align="center">
+  <img src="docs/assets/logo.svg" width="64" height="64" alt="Pinout logo">
+</p>
 
-**Ask a datasheet question, get the number and the page it is printed on.**
+<h1 align="center">Pinout</h1>
 
-Pinout is an agentic RAG assistant for electronics datasheets. It searches page *images* with
-a late-interaction retriever (colSmol, ColPali family) fused with BM25, reads the page it picked
-with a vision model, does unit math with pint, and returns a typed answer. A Pydantic AI output
-validator rejects any answer that cites a page the agent did not read, or a value that page
-does not print, and sends the agent back to look again. Each cited value comes with a crop of
-the rows it is printed in, cut from the page with the value boxed.
+<p align="center">
+  <strong>Ask a datasheet question. Get the number, the page, and the rows it is printed in.</strong><br>
+  An agent that searches datasheet pages as images, reads them with a vision model,<br>
+  and refuses to cite a number the page does not print.
+</p>
 
-<!-- Demo GIF goes here; docs/demo-video.md has the script. -->
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#use">Use</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#limitations">Limitations</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/SanyamWadhwa07/pinout/actions/workflows/test.yml"><img src="https://github.com/SanyamWadhwa07/pinout/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b6b47" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/python-3.12-0b6b47" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/runs_on-a_laptop_CPU_·_free_API_tiers-0b6b47" alt="Runs on a laptop CPU and free API tiers">
+</p>
+
+<p align="center">
+  <img src="docs/assets/answer.png" width="720" alt="Pinout's web app answering 'Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?': No, with 40 mA cited to ESP32 datasheet page 52 and 1200 mA to page 51, each shown as a crop of the datasheet table with the value boxed">
+</p>
+
+You need one number from a 70-page datasheet, and it sits in a table row with a footnote and a
+test condition. A chatbot will give you a number; it will not show you where it got it, and
+sometimes it made it up.
+
+Pinout answers with every value cited to its datasheet and page, and shows you the rows it is
+printed in, cut from the page with the value boxed. An output validator checks each value
+against the page before you see it: if the agent cites a page it did not read, or a number that
+page does not print, the answer goes back and the agent looks again.
+
+## Install
+
+```
+uv tool install git+https://github.com/SanyamWadhwa07/pinout && pinout index
+```
+
+That installs the `pinout` command with [uv](https://docs.astral.sh/uv/), then downloads the
+11 datasheets it comes set up for (ESP32, DRV8833, A4988, BME280, INA219, IRLZ44N, LM358,
+NE555, P2N2222A, 74HC595, ULN2003A) from their vendors, checks each file's SHA-256, and indexes
+their 434 pages: about 18 minutes on a laptop CPU, once. Stop it any time; rerunning resumes.
+
+Then give it a free [Groq API key](https://console.groq.com/keys), in your environment or in
+`~/.pinout/.env`:
+
+```
+GROQ_API_KEY=gsk_...
+```
+
+A Gemini key (`GEMINI_API_KEY`) works too, alone or as a fallback. Everything Pinout stores
+lives in `~/.pinout`; set `PINOUT_HOME` to put it elsewhere.
+
+## Use
+
+```
+pinout ask "Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?"
+pinout web                      # http://127.0.0.1:8000, each visitor brings their own key
+pinout index ~/datasheets       # add your own PDFs
+claude mcp add pinout -- pinout mcp
+```
+
+`pinout ask` prints each step as it happens, including each time the gate sends the answer
+back, and saves a crop for every cited value:
 
 ```
 $ pinout ask "Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?"
@@ -27,56 +87,34 @@ motor driver (e.g., the A4988, rated up to ±2 A output) and drive its control i
 GPIO instead of the motor.
 
   40 mA  (esp32 p.52)  "High-level source current (VDD1 = 3.3 V, VOH >= 2.64 V, output drive strength set to the maximum) VDD3P3_CPU power domain 1,2 — 40 — mA"
-      data/crops/esp32-p52-40.png
+      ~/.pinout/crops/esp32-p52-40.png
   1200 mA  (esp32 p.51)  "Ioutput1 Cumulative IO output current — 1200 mA"
-      data/crops/esp32-p51-1200.png
+      ~/.pinout/crops/esp32-p51-1200.png
   2 A  (a4988 p.2)  "ABSOLUTE MAXIMUM RATINGS: Output Current IOUT ±2 A"
-      data/crops/a4988-p2-2.png
+      ~/.pinout/crops/a4988-p2-2.png
 
 16 model requests, pages read: [('a4988', 1), ('a4988', 2), ('esp32', 51), ('esp32', 52)]
 ```
 
-A run on free Groq models, replayed here from the cache: qwen3.8-27b planned and read the pages.
-The full transcript and its timing are in [docs/demo-transcript.md](docs/demo-transcript.md).
+That run was on free Groq models (qwen3.8-27b planned and read the pages), replayed here from
+the cache; [docs/demo-transcript.md](docs/demo-transcript.md) has every step and the timing.
 
-## Install
+**Your own datasheets.** `pinout index <folder>` indexes every PDF in it under an id made from
+its file name (`My Sensor v2.pdf` becomes `my-sensor-v2`), showing seconds per page and time
+left, and saving every 10 pages so a stopped run resumes. `ask`, `web` and `mcp` then search
+them alongside the others.
 
-Python 3.12 and [uv](https://docs.astral.sh/uv/). Everything runs on CPU.
+**In a coding agent.** `pinout mcp` serves `search_pages`, `read_page`, which returns the page
+as an image, and `cite`, which returns the crop for a value. The agent reads the page itself, so
+the server needs no API key.
+
+**From a checkout**, for development or to rerun the evaluation:
 
 ```
 git clone https://github.com/SanyamWadhwa07/pinout && cd pinout
 uv sync
-cp .env.example .env    # add a free GROQ_API_KEY (console.groq.com); GEMINI_API_KEY is optional
-uv run pinout fetch     # downloads the 11 datasheets in datasheets.toml, checks SHA-256
-uv run pinout index     # renders and embeds 434 pages, about 18 minutes on a laptop CPU
+uv run pinout index
 ```
-
-Then any of:
-
-```
-uv run pinout ask "What is the maximum gate threshold voltage of the IRLZ44N?"
-uv run pinout web       # http://127.0.0.1:8000, each visitor brings their own key
-claude mcp add pinout -- uv --directory /path/to/pinout run pinout mcp
-```
-
-`pinout ask` prints each tool call and each time the gate sends the answer back as it happens,
-and saves a crop for every cited value under `data/crops/`. `pinout web` shows the same steps
-live in the browser, with each value beside its crop and a link to the whole page.
-
-`pinout mcp` gives a coding agent `search_pages`, `read_page`, which returns the page as an
-image, and `cite`, which returns the crop for a value. The agent reads the page itself, so the
-server needs no API key.
-
-### Your own datasheets
-
-```
-uv run pinout index path/to/your/pdfs
-```
-
-Every PDF in the folder is indexed under an id made from its file name (`My Sensor v2.pdf`
-becomes `my-sensor-v2`), and `ask`, `web` and `mcp` search it alongside the others. Progress
-shows seconds per page and time left. Embeddings are saved every 10 pages, so a stopped run
-picks up where it stopped when you run the same command again.
 
 ## Results
 
