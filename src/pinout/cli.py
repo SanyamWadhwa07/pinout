@@ -1,0 +1,116 @@
+"""`pinout fetch`, `pinout index` and `pinout ask`."""
+
+import argparse
+import asyncio
+import hashlib
+import time
+import tomllib
+import urllib.request
+from pathlib import Path
+
+from dotenv import load_dotenv
+from pydantic_ai import Agent, AgentRunResult, UsageLimits
+from pydantic_ai.messages import ToolCallPart
+
+from pinout.ingest import ingest
+from pinout.schema import Answer
+
+DATA = Path("data")
+INDEX = DATA / "index"
+CACHE = DATA / "cache.sqlite"
+# 512 px instead of the model's 2048: one image tile a page (75 vectors) instead of up to 17.
+# Measured on an i5-13500H with 8 threads: 2.4 s/page at 512 px, 10 s at 1024.
+LONGEST_EDGE = 512
+# Planner and page-reader calls together; a stuck run stops here instead of burning free quota.
+MAX_REQUESTS = 30
+
+
+def _datasheets() -> list[dict[str, str]]:
+    sheets: list[dict[str, str]] = tomllib.loads(Path("datasheets.toml").read_text())["datasheet"]
+    return sheets
+
+
+def fetch() -> None:
+    DATA.mkdir(exist_ok=True)
+    for sheet in _datasheets():
+        pdf = DATA / f"{sheet['id']}.pdf"
+        if not pdf.exists():
+            request = urllib.request.Request(sheet["url"], headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                pdf.write_bytes(response.read())
+        digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+        if digest != sheet["sha256"]:
+            raise SystemExit(f"{pdf}: SHA-256 {digest} does not match datasheets.toml")
+        print(f"{pdf}  ok")
+
+
+def index() -> None:
+    import torch
+    from PIL import Image
+
+    from pinout.visual import VisualIndex
+
+    visual = VisualIndex(LONGEST_EDGE)
+    total_pages, total_seconds = 0, 0.0
+    for sheet in _datasheets():
+        doc_dir = INDEX / sheet["id"]
+        pages = ingest(DATA / f"{sheet['id']}.pdf", doc_dir)
+        name = sheet["id"]
+        start = time.perf_counter()
+        embeddings = []
+        for n, png in enumerate(sorted((doc_dir / "pages").glob("*.png")), start=1):
+            embeddings.append(visual.embed_page(Image.open(png)))
+            print(f"\r{name}: {n}/{pages}", end="", flush=True)
+        seconds = time.perf_counter() - start
+        torch.save(embeddings, doc_dir / "visual.pt")
+        print(f"\r{name}: {pages} pages, {seconds / pages:.2f} s/page")
+        total_pages += pages
+        total_seconds += seconds
+    print(f"all: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
+
+
+def ask(question: str) -> None:
+    from pinout.agent import TOOLS, Deps, build_agent, build_reader
+    from pinout.models import PLANNER, VISION, chain
+    from pinout.search import Library
+    from pinout.visual import VisualIndex
+
+    library = Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+    deps = Deps(library=library, index_dir=INDEX, reader=build_reader(chain(VISION, CACHE)))
+    agent = build_agent(chain(PLANNER, CACHE))
+
+    async def run() -> AgentRunResult[Answer]:
+        limits = UsageLimits(request_limit=MAX_REQUESTS)
+        async with agent.iter(question, deps=deps, usage_limits=limits) as steps:
+            async for node in steps:
+                if Agent.is_call_tools_node(node):
+                    for part in node.model_response.parts:
+                        if isinstance(part, ToolCallPart) and part.tool_name in TOOLS:
+                            print(f"  > {part.tool_name}({part.args_as_json_str()})", flush=True)
+        if steps.result is None:
+            raise RuntimeError("the agent run ended without a result")
+        return steps.result
+
+    result = asyncio.run(run())
+    answer = result.output
+    print(f"\n{answer.answer}\n")
+    for claim in answer.claims:
+        print(f'  {claim.value:g} {claim.unit}  ({claim.doc} p.{claim.page})  "{claim.quote}"')
+    print(f"\n{result.usage.requests} model requests, pages read: {sorted(deps.read)}")
+
+
+def main() -> None:
+    load_dotenv(".env")
+    parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("fetch", help="download the datasheets and check their hashes")
+    commands.add_parser("index", help="render pages and build the visual index")
+    ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
+    ask_parser.add_argument("question")
+    args = parser.parse_args()
+    if args.command == "fetch":
+        fetch()
+    elif args.command == "index":
+        index()
+    else:
+        ask(args.question)

@@ -1,0 +1,14 @@
+# Datasheets stay with their vendors. `pinout fetch` downloads each one into data/
+# and refuses any file whose SHA-256 differs from the hash recorded here.
+
+[[datasheet]]
+id = "esp32"
+title = "ESP32 Series Datasheet (Espressif)"
+url = "https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf"
+sha256 = "a7917e6b47528c9dcab06837a49d452e582751335797db879f1cf2d17cd29adf"
+
+[[datasheet]]
+id = "drv8833"
+title = "DRV8833 Dual H-Bridge Motor Driver (Texas Instruments)"
+url = "https://www.ti.com/lit/ds/symlink/drv8833.pdf"
+sha256 = "3e400e333f08f1b93ec99a2d52a6af2a864e88462cc892282208548d9e9f0de4"
