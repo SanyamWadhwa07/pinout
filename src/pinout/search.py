@@ -62,14 +62,20 @@ class Library:
         self.bm25 = bm25s.BM25()
         self.bm25.index(_tokens([self.texts[p] for p in self.pages]), show_progress=False)
 
-    def search(self, query: str, k: int = 5, depth: int = 20) -> list[PageHit]:
-        visual = maxsim(self.visual.embed_query(query), self.embeddings)
-        by_visual = sorted(range(len(self.pages)), key=lambda i: -visual[i])[:depth]
+    def rank_visual(self, query: str, depth: int = 20) -> list[int]:
+        """Indexes into `pages`, best colSmol MaxSim score first."""
+        scores = maxsim(self.visual.embed_query(query), self.embeddings)
+        return sorted(range(len(self.pages)), key=lambda i: -scores[i])[:depth]
+
+    def rank_text(self, query: str, depth: int = 20) -> list[int]:
+        """Indexes into `pages`, best BM25 score first; pages sharing no term are left out."""
         ids, scores = self.bm25.retrieve(
             _tokens([query]), k=min(depth, len(self.pages)), show_progress=False
         )
-        by_text = [int(i) for i, s in zip(ids[0], scores[0], strict=True) if s > 0]
-        fused = rrf([by_visual, by_text])
+        return [int(i) for i, s in zip(ids[0], scores[0], strict=True) if s > 0]
+
+    def search(self, query: str, k: int = 5, depth: int = 20) -> list[PageHit]:
+        fused = rrf([self.rank_visual(query, depth), self.rank_text(query, depth)])
         hits = []
         for i in sorted(fused, key=lambda i: -fused[i])[:k]:
             doc, page = self.pages[i]

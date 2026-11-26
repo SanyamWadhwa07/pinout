@@ -103,6 +103,38 @@ def ask(question: str) -> None:
     print(f"\n{result.usage.requests} model requests, pages read: {sorted(deps.read)}")
 
 
+def evaluate(step: str, system: str | None, limit: int | None) -> None:
+    from pinout import evaluate as ev
+
+    if step == "score":
+        report = ev.score(INDEX)
+        (ev.RESULTS / "summary.md").write_text(report, encoding="utf-8")
+        print(report)
+        return
+
+    from pinout.models import PLANNER, VISION, chain
+    from pinout.search import Library
+    from pinout.textrag import TextIndex
+    from pinout.visual import VisualIndex
+
+    questions = ev.load_questions()[:limit]
+    library = Library(INDEX, [s["id"] for s in _datasheets()], VisualIndex(LONGEST_EDGE))
+    if step == "retrieval":
+        ev.retrieval(questions, library, TextIndex(library.texts))
+    elif system == "A":
+        answer = ev.system_a(TextIndex(library.texts), chain(VISION, CACHE))
+        asyncio.run(ev.run_system("A", questions, answer))
+    elif system == "B":
+        asyncio.run(
+            ev.run_system("B", questions, ev.system_b(library, INDEX, chain(VISION, CACHE)))
+        )
+    else:
+        answer = ev.system_c(
+            library, INDEX, chain(PLANNER, CACHE), chain(VISION, CACHE), MAX_REQUESTS
+        )
+        asyncio.run(ev.run_system("C", questions, answer))
+
+
 def main() -> None:
     load_dotenv(".env")
     parser = argparse.ArgumentParser(prog="pinout", description=__doc__)
@@ -111,10 +143,18 @@ def main() -> None:
     commands.add_parser("index", help="render pages and build the visual index")
     ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
     ask_parser.add_argument("question")
+    eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
+    eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
+    eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
+    eval_parser.add_argument("--limit", type=int, help="only the first N questions")
     args = parser.parse_args()
     if args.command == "fetch":
         fetch()
     elif args.command == "index":
         index()
+    elif args.command == "eval":
+        if args.step == "run" and not args.system:
+            parser.error("eval run needs a system: A, B or C")
+        evaluate(args.step, args.system, args.limit)
     else:
         ask(args.question)

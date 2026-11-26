@@ -1,0 +1,256 @@
+"""DatasheetQA: run systems A, B and C, write their raw answers to results/, and score them."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pint
+from pydantic import BaseModel
+from pydantic_ai import Agent, BinaryContent, UsageLimits
+from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
+
+from pinout.gate import Page, numbers_on, readable
+from pinout.ingest import page_image, page_texts
+from pinout.schema import Answer, Claim
+
+if TYPE_CHECKING:
+    from pinout.search import Library
+    from pinout.textrag import TextIndex
+
+QUESTIONS = Path("eval/datasheetqa.jsonl")
+RESULTS = Path("results")
+TOLERANCE = 0.02  # relative; datasheet values are exact, this only absorbs float noise
+RECALL_AT = 5
+B_PAGES = 3  # page images in system B's single answer pass
+
+ANSWER_INSTRUCTIONS = """\
+Answer the question from the datasheet pages given, in one or two sentences. Cite every
+datasheet value you rely on as a claim, with the number exactly as printed and the doc and
+page it is printed on.
+"""
+
+_ureg = pint.UnitRegistry()
+
+
+class Gold(BaseModel):
+    value: float
+    unit: str
+    doc: str
+    pages: list[int]
+
+
+class Question(BaseModel):
+    id: str
+    type: str
+    question: str
+    answers: list[Gold]
+
+
+class Row(BaseModel):
+    """One system's raw result on one question."""
+
+    id: str
+    answer: Answer | None
+    error: str | None = None
+    requests: int
+    pages: list[Page]
+
+
+def load_questions() -> list[Question]:
+    lines = QUESTIONS.read_text(encoding="utf-8").splitlines()
+    return [Question.model_validate_json(line) for line in lines]
+
+
+def answer_agent(model: Model) -> Agent[None, Answer]:
+    return Agent(model, output_type=Answer, instructions=ANSWER_INSTRUCTIONS)
+
+
+async def run_system(
+    name: str,
+    questions: list[Question],
+    answer: Callable[[Question, RunUsage], Awaitable[tuple[Answer, list[Page]]]],
+) -> None:
+    """Append one Row per question to results/<name>.jsonl, skipping questions already done.
+
+    A question that fails (rate limit, retries exhausted, request cap) is written with its
+    error and counts as wrong; delete its line to retry it.
+    """
+    RESULTS.mkdir(exist_ok=True)
+    path = RESULTS / f"{name}.jsonl"
+    done = {Row.model_validate_json(line).id for line in _lines(path)}
+    for q in questions:
+        if q.id in done:
+            continue
+        usage = RunUsage()
+        try:
+            output, pages = await answer(q, usage)
+            row = Row(id=q.id, answer=output, requests=usage.requests, pages=pages)
+        except Exception as exc:  # one failed question must not end the run
+            row = Row(
+                id=q.id, answer=None, error=repr(exc)[:500], requests=usage.requests, pages=[]
+            )
+        with path.open("a", encoding="utf-8") as f:
+            f.write(row.model_dump_json() + "\n")
+        print(
+            f"{name} {q.id}: {'error' if row.error else 'ok'}, {row.requests} requests", flush=True
+        )
+
+
+def system_a(index: TextIndex, model: Model) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    agent = answer_agent(model)
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        chunks = index.search(q.question, k=RECALL_AT)
+        excerpts = "\n\n".join(f"[{c.doc} page {c.page}]\n{c.text}" for c in chunks)
+        result = await agent.run(f"{q.question}\n\n{excerpts}", usage=usage)
+        return result.output, [(c.doc, c.page) for c in chunks]
+
+    return answer
+
+
+def system_b(
+    library: Library, index_dir: Path, model: Model
+) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    agent = answer_agent(model)
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        hits = library.search(q.question, k=B_PAGES)
+        content: list[str | BinaryContent] = [q.question]
+        for hit in hits:
+            image = page_image(index_dir / hit.doc, hit.page).read_bytes()
+            content += [
+                f"[{hit.doc} page {hit.page}]",
+                BinaryContent(image, media_type="image/png"),
+            ]
+        result = await agent.run(content, usage=usage)
+        return result.output, [(h.doc, h.page) for h in hits]
+
+    return answer
+
+
+def system_c(
+    library: Library, index_dir: Path, planner: Model, reader: Model, max_requests: int
+) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    from pinout.agent import Deps, build_agent, build_reader
+
+    agent, reader_agent = build_agent(planner), build_reader(reader)
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        deps = Deps(library=library, index_dir=index_dir, reader=reader_agent)
+        result = await agent.run(
+            q.question,
+            deps=deps,
+            usage=usage,
+            usage_limits=UsageLimits(request_limit=max_requests),
+        )
+        return result.output, list(deps.read)
+
+    return answer
+
+
+def retrieval(questions: list[Question], library: Library, index: TextIndex) -> None:
+    """Write each retriever's top pages per question to results/retrieval.jsonl. No API calls."""
+    rows = []
+    for q in questions:
+        text_pages: list[Page] = []
+        for chunk in index.search(q.question, k=20):
+            if (chunk.doc, chunk.page) not in text_pages:
+                text_pages.append((chunk.doc, chunk.page))
+        rankings = {
+            "A: bge-small text chunks": text_pages,
+            "BM25 alone": [library.pages[i] for i in library.rank_text(q.question)],
+            "colSmol alone": [library.pages[i] for i in library.rank_visual(q.question)],
+            "B, C: hybrid (RRF)": [(h.doc, h.page) for h in library.search(q.question, k=20)],
+        }
+        rows.append({"id": q.id, "rankings": {k: v[:RECALL_AT] for k, v in rankings.items()}})
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / "retrieval.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+    )
+
+
+def matches(gold: Gold, claim: Claim) -> bool:
+    """Same quantity within TOLERANCE. A unitless gold value (a pin number) compares values only."""
+    if not gold.unit:
+        return abs(claim.value - gold.value) <= TOLERANCE * abs(gold.value)
+    try:
+        value = _ureg.Quantity(claim.value, claim.unit).to(gold.unit).magnitude
+    except (pint.PintError, AttributeError, TypeError, ValueError):
+        return False
+    return bool(abs(value - gold.value) <= TOLERANCE * abs(gold.value))
+
+
+def correct(q: Question, answer: Answer | None) -> bool:
+    return answer is not None and all(
+        any(matches(gold, claim) for claim in answer.claims) for gold in q.answers
+    )
+
+
+def recall(q: Question, pages: list[Page]) -> float:
+    """Share of the gold answers with at least one of their pages among `pages`."""
+    found = [any((g.doc, p) in pages for p in g.pages) for g in q.answers]
+    return sum(found) / len(found)
+
+
+def score(index_dir: Path) -> str:
+    """Rebuild every figure from results/ as a Markdown report; no model is loaded or called."""
+    questions = load_questions()
+    texts: dict[Page, str] = {}
+    for doc_dir in index_dir.iterdir():
+        for page, text in enumerate(page_texts(doc_dir), start=1):
+            texts[(doc_dir.name, page)] = text
+
+    lines = [f"DatasheetQA: {len(questions)} questions.", ""]
+    systems = sorted(p.stem for p in RESULTS.glob("*.jsonl") if p.stem != "retrieval")
+    if systems:
+        lines += [
+            "| System | Questions run | Text | Table | Diagram | Two-doc | All "
+            "| Unsupported claims | Calls per question |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+    for system in systems:
+        rows = {r.id: r for r in map(Row.model_validate_json, _lines(RESULTS / f"{system}.jsonl"))}
+        run = [q for q in questions if q.id in rows]
+        cells = [system, str(len(run))]
+        for group in (
+            [q for q in run if q.type == "text"],
+            [q for q in run if q.type == "table"],
+            [q for q in run if q.type == "diagram"],
+            [q for q in run if len(q.answers) > 1],
+            run,
+        ):
+            hits = sum(correct(q, rows[q.id].answer) for q in group)
+            cells.append(f"{hits}/{len(group)}" if group else "-")
+        checkable = unsupported = 0
+        for row in rows.values():
+            for claim in row.answer.claims if row.answer else []:
+                cited = (claim.doc, claim.page)
+                if cited not in texts:
+                    checkable += 1
+                    unsupported += 1
+                elif readable(texts[cited]):
+                    checkable += 1
+                    unsupported += abs(claim.value) not in numbers_on(texts[cited])
+        cells.append(f"{unsupported}/{checkable}" if checkable else "-")
+        cells.append(f"{sum(rows[q.id].requests for q in run) / len(run):.1f}" if run else "-")
+        lines.append("| " + " | ".join(cells) + " |")
+
+    retrieval_path = RESULTS / "retrieval.jsonl"
+    if retrieval_path.exists():
+        rows_r = [json.loads(line) for line in _lines(retrieval_path)]
+        by_id = {q.id: q for q in questions}
+        lines += ["", f"| Retriever | Page recall@{RECALL_AT} |", "|---|---|"]
+        for name in rows_r[0]["rankings"]:
+            values = [
+                recall(by_id[r["id"]], [(p[0], p[1]) for p in r["rankings"][name]]) for r in rows_r
+            ]
+            lines.append(f"| {name} | {sum(values) / len(values):.2f} |")
+    return "\n".join(lines) + "\n"
+
+
+def _lines(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
