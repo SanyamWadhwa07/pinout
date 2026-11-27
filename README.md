@@ -132,22 +132,31 @@ Infineon and onsemi ([eval/README.md](eval/README.md)):
 **Page recall@5 on dev**, the share of answers whose page is among the top 5 (no API calls;
 `results/dev/`). With 42 questions, one question moves the All column by 2 points:
 
-| Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | 95% CI |
+| Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | Unread by pdfium (5) | All (42) | 95% CI |
 |---|---|---|---|---|---|---|---|
+| D: [datasheet-rag](https://github.com/vaidehisingh12/datasheet-rag), Docling chunks, BM25 + bge, RRF | 0.88 | **0.76** | 0.50 | **0.69** | **0.70** | 0.75 | 0.63 to 0.86 |
 | A: text RAG, bge-small over 512-token chunks | 0.77 | 0.50 | 1.00 | 0.56 | 0.10 | 0.68 | 0.55 to 0.81 |
 | BM25 alone | 0.88 | 0.64 | 0.75 | 0.38 | 0.30 | 0.74 | 0.62 to 0.86 |
 | colSmol alone | 0.77 | 0.43 | 0.50 | 0.38 | 0.50 | 0.55 | 0.40 to 0.69 |
 | **B, C: Pinout hybrid** | 0.88 | 0.67 | 0.75 | 0.56 | 0.50 | **0.75** | 0.62 to 0.87 |
 
-Paired over the same questions, the hybrid's lead over text RAG is +0.07 (95% CI -0.10 to
-+0.25) and over BM25 alone +0.01 (-0.14 to +0.15): within noise on 42 questions. Only its lead
-over colSmol alone, +0.20 (+0.08 to +0.33), is clear. BM25 sees each datasheet's id in front of
+Pinout ties baseline D, the strongest open datasheet retriever we know of: 0.75 each, a paired
+difference of +0.00 (95% CI -0.15 to +0.15). D finds more table and two-datasheet pages; Pinout
+finds more diagram pages. D's top 5 chunks cover 4.3 pages on average, so it is not searching a
+larger budget. Pinout's leads over text RAG, +0.07 (-0.10 to +0.25), and over BM25 alone, +0.01
+(-0.14 to +0.15), are within noise on 42 questions; only its lead over colSmol alone, +0.20
+(+0.08 to +0.33), is clear.
+
+The fifth column is the IRLZ44N, whose text layer pypdfium2 decodes to control characters, so
+Pinout's BM25 skips those pages and only page images find them. Docling's own PDF parser reads
+that text, which is why D scores 0.70 there against Pinout's 0.50. BM25 sees each datasheet's id in front of
 every page, since a spec table rarely names its own part. Routing a query to the datasheet it
 names was tried and dropped: it scored 0.726 against 0.750 without it.
 
-Baseline D, the [datasheet-rag](https://github.com/vaidehisingh12/datasheet-rag) pipeline
-(Docling chunks with the datasheet name in front, BM25 and bge-small fused by RRF), is ported in
-`bench/baseline_d.py`; its numbers are not in yet.
+Baseline D is that repository's pipeline, ported in `bench/baseline_d.py` with its settings
+and its chunker vendored unchanged (MIT): Docling with table structure and no OCR, the datasheet
+name in front of each chunk, BM25 and bge-small fused by reciprocal rank fusion. Docling's parse
+of the 434 pages took 77 minutes on 4 CPU threads, once, with other jobs sharing the CPU.
 
 **Answer accuracy: not measured yet.** Systems A (text RAG, one answer pass), B (Pinout's
 retrieval, one pass over the top 3 page images) and C (full Pinout) run on Groq's free tier,
@@ -172,7 +181,7 @@ stopped to keep the daily quota for the test split.
    patch vectors, with the prompts the checkpoint was trained with (colpali-engine 0.3.11+
    sends different ones; see the model card).
 3. **Hybrid search.** MaxSim over the page vectors and BM25 over the text layer, fused with
-   reciprocal rank fusion (k = 60). On a page with no readable text layer BM25 abstains and
+   reciprocal rank fusion (k = 60). On a page whose text layer pypdfium2 can't decode, BM25 abstains and
    the visual vote counts for both. Each hit carries the window of the page that best matches
    the query, so the agent can tell which hit holds the number.
 4. **Agent.** Pydantic AI with three typed tools: `search_pages(query)`,

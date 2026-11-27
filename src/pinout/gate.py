@@ -19,10 +19,10 @@ def numbers_on(text: str) -> set[float]:
 
 
 def readable(text: str) -> bool:
-    """False for an empty text layer, or one that decodes to control characters.
+    """False for an empty text layer, or one that pypdfium2 decodes to control characters.
 
-    The second happens when a PDF font has no Unicode map. Across the 434 pages in
-    datasheets.toml, such pages score 0.81 or less and every other page 0.958 or more.
+    The second happens on the IRLZ44N's pages, which Docling's parser does read. Across the 434
+    pages in datasheets.toml, such pages score 0.81 or less and every other page 0.958 or more.
     """
     chars = [c for c in text if not c.isspace()]
     return bool(chars) and sum(c.isprintable() for c in chars) / len(chars) > 0.9

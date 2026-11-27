@@ -30,9 +30,9 @@ on it, and a test fails if the file changes. 30 test questions, picked with a fi
 ## Checks
 
 A test asserts that every gold value, and every typical value in `evidence`, is printed on each
-page listed for it. The IRLZ44N's text layer is unreadable, so its values were checked by eye on
-the page images. Each unanswerable reason was checked by searching that datasheet's text, and by
-reading the table column on the page image for `typical_only`.
+page listed for it. pypdfium2 cannot decode the IRLZ44N's text layer, so its values were checked
+by eye on the page images. Each unanswerable reason was checked by searching that datasheet's
+text, and by reading the table column on the page image for `typical_only`.
 
 ## Format
 

@@ -65,8 +65,8 @@ page does not print, and sends the agent back to look again. Each accepted value
 crop of its table rows, found through the PDF's word boxes rather than a model.
 
 It comes with DatasheetQA, 42 hand-checked questions over 11 datasheets, and an evaluation
-against plain text RAG. One datasheet in the set, the IRLZ44N's, has a text layer that decodes
-to garbage; image search finds its pages and text search cannot. Everything runs on free tiers
+against plain text RAG and against the datasheet-rag pipeline, which it ties on page
+retrieval. Everything runs on free tiers
 and a laptop CPU.
 
 https://github.com/SanyamWadhwa07/pinout
