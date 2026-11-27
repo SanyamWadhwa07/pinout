@@ -56,8 +56,10 @@ Then give it a free [Groq API key](https://console.groq.com/keys), in your envir
 GROQ_API_KEY=gsk_...
 ```
 
-A Gemini key (`GEMINI_API_KEY`) works too, alone or as a fallback. Everything Pinout stores
-lives in `~/.pinout`; set `PINOUT_HOME` to put it elsewhere.
+A Gemini key (`GEMINI_API_KEY`) works too, alone or as a fallback. Pinout also reads a `.env`
+in the folder you run it from. Everything it stores lives in `~/.pinout`; set `PINOUT_HOME` to
+put it elsewhere. If your shell can't find `pinout` after the install, run
+`uv tool update-shell` and open a new terminal.
 
 ## Use
 
@@ -118,49 +120,39 @@ uv run pinout index
 
 ## Results
 
-**DatasheetQA** is 42 questions over 11 datasheets from Espressif, TI, Allegro, Bosch, Infineon
-and onsemi: 13 text, 21 table and 8 diagram or pinout questions, 8 of them needing two
-datasheets. Every answer lists each page that prints it, and a test checks each value against
-the PDF's text layer. The IRLZ44N datasheet has no readable text layer (its fonts have no
-Unicode map), so its values were checked by eye on the page images. With 42 questions, one
-question moves a column by 2 to 13 points.
+**DatasheetQA** has two splits over the same 11 datasheets from Espressif, TI, Allegro, Bosch,
+Infineon and onsemi ([eval/README.md](eval/README.md)):
 
-**Page recall@5**, the share of answers whose page is among the top 5 (no API calls;
-`results/retrieval.jsonl`):
+- **dev**, 42 questions written from the PDFs (13 text, 21 table, 8 diagram; 8 need two
+  datasheets). Retrieval and the gate were tuned on it, so its numbers are not held out.
+- **test**, held out: 41 answerable questions, each from a linked forum thread, and 22 the
+  datasheets cannot answer. Its hash was committed before anything was tuned or scored on it.
+  No system has been scored on it yet.
 
-| Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) |
-|---|---|---|---|---|---|---|
-| A: text RAG, bge-small over 512-token chunks | 0.77 | 0.50 | **1.00** | **0.56** | 0.10 | 0.68 |
-| BM25 alone | 0.81 | 0.55 | 0.75 | 0.38 | 0.10 | 0.67 |
-| colSmol alone | 0.77 | 0.43 | 0.50 | 0.38 | **0.50** | 0.55 |
-| **B, C: Pinout hybrid** | **0.88** | **0.60** | 0.75 | 0.38 | **0.50** | **0.71** |
+**Page recall@5 on dev**, the share of answers whose page is among the top 5 (no API calls;
+`results/dev/`). With 42 questions, one question moves the All column by 2 points:
 
-The hybrid beats text RAG overall, on text and table questions, and on pages with no text
-layer. Text RAG is better on diagrams and two-datasheet questions; the figures in these PDFs
-are vector drawings, so their labels are in the text layer too. The no-text-layer column rose
-from 0.10 to 0.50 after a fix found on this set (BM25 now abstains on pages it cannot read),
-so that gain is not a held-out result.
+| Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | 95% CI |
+|---|---|---|---|---|---|---|---|
+| A: text RAG, bge-small over 512-token chunks | 0.77 | 0.50 | 1.00 | 0.56 | 0.10 | 0.68 | 0.55 to 0.81 |
+| BM25 alone | 0.88 | 0.64 | 0.75 | 0.38 | 0.30 | 0.74 | 0.62 to 0.86 |
+| colSmol alone | 0.77 | 0.43 | 0.50 | 0.38 | 0.50 | 0.55 | 0.40 to 0.69 |
+| **B, C: Pinout hybrid** | 0.88 | 0.67 | 0.75 | 0.56 | 0.50 | **0.75** | 0.62 to 0.87 |
 
-**Answer accuracy: in progress.** Three systems answer on Groq's free tier, which allows
-200,000 tokens a day, so the runs resume once a day until they finish:
+Paired over the same questions, the hybrid's lead over text RAG is +0.07 (95% CI -0.10 to
++0.25) and over BM25 alone +0.01 (-0.14 to +0.15): within noise on 42 questions. Only its lead
+over colSmol alone, +0.20 (+0.08 to +0.33), is clear. BM25 sees each datasheet's id in front of
+every page, since a spec table rarely names its own part. Routing a query to the datasheet it
+names was tried and dropped: it scored 0.726 against 0.750 without it.
 
-- **A**, text RAG: the top 5 bge-small chunks, one answer pass by qwen3.8-27b. All 42 questions.
-- **B**, Pinout's retrieval without the agent: the top 3 page images, one pass by qwen3.8-27b.
-  All 42 questions.
-- **C**, full Pinout: gpt-oss-120b plans, qwen3.8-27b reads pages. The demo question cost
-  about 50,000 tokens against about 3,400 for an A question, so C runs on 12 questions drawn
-  by type in proportion to the set with a fixed seed (`pinout eval run C --subset 12`), and
-  is compared with A and B on the same 12.
+Baseline D, the [datasheet-rag](https://github.com/vaidehisingh12/datasheet-rag) pipeline
+(Docling chunks with the datasheet name in front, BM25 and bge-small fused by RRF), is ported in
+`bench/baseline_d.py`; its numbers are not in yet.
 
-So far (`results/summary.md`, rebuilt by `make eval`):
-
-| System | Text | Table | Diagram | Two-doc | No text layer | All | Unsupported claims | Calls per question |
-|---|---|---|---|---|---|---|---|---|
-| A | 3/4 | - | - | - | - | 3/4 | 2/8 | 1.0 |
-
-B and C have not started. A correct answer cites every gold value, after unit conversion,
-within 2%. An unsupported claim is one whose value is not printed on the page it cites,
-counted over claims citing pages with a readable text layer.
+**Answer accuracy: not measured yet.** Systems A (text RAG, one answer pass), B (Pinout's
+retrieval, one pass over the top 3 page images) and C (full Pinout) run on Groq's free tier,
+200,000 tokens a day. A answered 4 of the 42 dev questions (3 correct) before those runs were
+stopped to keep the daily quota for the test split.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
@@ -189,8 +181,10 @@ counted over claims citing pages with a readable text layer.
    math with pint.
 5. **Typed answer and the gate.** The output is an `Answer` with a list of `Claim`s (value,
    unit, document, page, quote). The output validator raises `ModelRetry` unless every cited
-   page was read in this run and its value is printed there. On a page with no readable text
-   layer, the value must be one the vision model read off that page in this run.
+   page was read in this run and prints the value as a number of its own (the 32 in ESP32
+   does not count), in a row sharing at least two words with the claim's quote. On a page with
+   no readable text layer, the value must be one the vision model read off that page in this
+   run.
 6. **Cited crops.** For each claim, Pinout finds the value among the page's word boxes,
    picks the occurrence whose row shares the most words with the claim's quote, and crops
    that row with four lines above it (usually the column headings) and two below. No model
@@ -204,34 +198,43 @@ counted over claims citing pages with a readable text layer.
 
 ## Limitations
 
-- The planner wanders: the demo question took 3 tool calls in one run and 12 in another. With
-  qwen3.8-27b as the planner it re-read one page until it hit the 30-request cap.
-- The gate checks the number, not the quote, the unit or the answer's prose.
+- The planner wanders. The demo question took 3 tool calls in one run and 12 in another, and
+  in review both of two fresh live questions hit the 30-request cap without an answer (since
+  then, asking the reader the same thing about the same page again costs no request).
+- The gate checks the number and its row, not its sign, its unit, or which column (minimum,
+  typical or maximum) it sits in, and not the answer's prose. It also rejects any answer
+  without a claim, so it cannot yet say "the datasheet doesn't state this".
 - On a page with no text layer the gate trusts the vision model's reading of that page, which
   is weaker than matching printed text. Such a page, or a rotated one, gets the whole page
   instead of a crop.
 - A crop is a band of rows around the value, not a detected table: a tall table header can
   fall outside it, and when a value is printed several times on a page with similar rows, the
   crop can box the wrong one.
-- 512 px is a speed trade: colSmol alone finds the answer page for only 55% of questions.
-- DatasheetQA is 42 questions written by one person, and the retrieval fix above was found on
-  it. Read the numbers as a smoke test, not a benchmark. No ViDoRe score: the smallest English
-  ViDoRe V3 subset is 1,110 pages, about 45 minutes of embedding on this CPU, and at 512 px
-  the score would not compare with the published one.
+- The model-call cache is shared: in `pinout web`, a visitor asking a question already asked
+  on this machine gets the cached answer, whatever key they give.
+- 512 px is a speed trade: colSmol alone finds the answer page for only 55% of dev questions.
+- The test split's questions all come from forum.arduino.cc and the EEVblog forum; Stack
+  Exchange, esp32.com and Reddit refused automated access. One person set its gold answers;
+  30 of them are in `docs/relabel.md` for a blind second labelling.
+- No ViDoRe score: the smallest English ViDoRe V3 subset is 1,110 pages, about 45 minutes of
+  embedding on this CPU, and at 512 px the score would not compare with the published one.
 - No ST datasheets: st.com refuses scripted downloads.
 
 ## Reproduce
 
+From a checkout:
+
 ```
-uv run pinout eval retrieval      # page recall@5 for every retriever, no API calls
-uv run pinout eval run A          # one line per question in results/A.jsonl; resumes
-uv run pinout eval run B
-uv run pinout eval run C --subset 12
-make eval                         # or: uv run pinout eval score
+uv run pinout eval retrieval --split dev          # page recall@5 for every retriever, no API calls
+uv run --group bench python bench/baseline_d.py dev   # baseline D's rankings (Docling, slow once)
+uv run pinout eval run A --split test             # one line per question in results/test/A.jsonl
+uv run pinout eval run C --split dev --subset 12  # the fixed 12-question dev subset
+uv run pinout eval relabel --split test           # docs/relabel.md, 30 questions to label blind
+make eval                                         # rebuilds both summaries, no API calls
 ```
 
-`make eval` rebuilds `results/summary.md` from the raw answers in `results/` without loading a
-model or calling an API. A run stops at a rate limit its retries cannot wait out, such as a
+`pinout eval score` rebuilds `results/<split>/summary.md` from the raw answers without loading
+a model or calling an API. A run stops at a rate limit its retries cannot wait out, such as a
 daily cap, and resumes at that question when rerun. Any other failure is recorded with its
 error and counts as wrong; delete its line and rerun to retry it.
 

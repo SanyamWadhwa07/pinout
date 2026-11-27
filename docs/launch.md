@@ -1,7 +1,7 @@
 # Launch post drafts
 
 Drafts for the user to edit and approve. Nothing here has been posted. Every number comes from
-`results/summary.md` or the README. The answer-accuracy runs are still in progress on the free
+`results/<split>/summary.md` or the README. The answer-accuracy runs are still in progress on the free
 tier: rerun `make eval` and check every figure below against it before posting.
 
 ## r/esp32
@@ -30,9 +30,10 @@ datasheets (ESP32, DRV8833, A4988, BME280, INA219, IRLZ44N, LM358, NE555, P2N222
 ULN2003A) and you can add your own.
 
 Limits, honestly: it is slow on free tiers (the demo question took 16 model calls and about
-8 minutes, most of it waiting on the rate limit). On my 42-question test set, the page an answer is
-printed on is in its top 5 search results 71% of the time, against 68% for plain text RAG; the
-answer-accuracy runs are still going and their numbers so far are in the README.
+8 minutes, most of it waiting on the rate limit). On my 42 development questions, the page an
+answer is printed on is in its top 5 search results 75% of the time, against 68% for plain text
+RAG, a gap that 42 questions can't tell from noise. A held-out test set of 63 questions from
+forum threads is frozen, and its numbers will be in the README.
 
 Code and test set: https://github.com/SanyamWadhwa07/pinout. Feedback welcome, especially questions it gets wrong.
 

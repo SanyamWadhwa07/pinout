@@ -1,4 +1,4 @@
-# Datasheets stay with their vendors. `pinout fetch` downloads each one into data/
+# Datasheets stay with their vendors. `pinout index` downloads each one into PINOUT_HOME
 # and refuses any file whose SHA-256 differs from the hash recorded here.
 
 [[datasheet]]
