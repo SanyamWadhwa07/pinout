@@ -85,3 +85,28 @@ async def test_run_events_reports_each_step_and_each_rejection_in_order(deps: De
     assert events[1]["text"].startswith("read_page(")
     assert events[2]["answer"].claims[0].value == 40
     assert deps.rejected == [events[0]["text"]]
+
+
+async def test_reading_the_same_page_for_the_same_question_again_costs_no_request(
+    deps: Deps,
+) -> None:
+    reader_calls: list[int] = []
+
+    def reader(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        reader_calls.append(1)
+        args = {"found": True, "value": 40, "unit": "mA"}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+    def planner(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls = [p for m in messages if isinstance(m, ModelResponse) for p in m.parts]
+        if len(calls) < 2:
+            return ModelResponse(
+                parts=[ToolCallPart("read_page", {"doc": "esp32", "page": 5, "question": "IOH"})]
+            )
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, FINAL)])
+
+    deps.reader = build_reader(FunctionModel(reader))
+    result = await build_agent(FunctionModel(planner)).run("Can a pin drive 1.2 A?", deps=deps)
+
+    assert result.output.claims[0].value == 40
+    assert len(reader_calls) == 1

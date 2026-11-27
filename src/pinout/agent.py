@@ -48,6 +48,8 @@ class Deps:
     reader: Agent[None, Reading]
     read: dict[Page, set[float]] = field(default_factory=dict)
     rejected: list[str] = field(default_factory=list)  # the gate's reason for each retry
+    # Each (doc, page, question) read so far: asking again costs no model request.
+    readings: dict[tuple[str, int, str], Reading] = field(default_factory=dict)
 
 
 def build_reader(model: Model) -> Agent[None, Reading]:
@@ -73,11 +75,13 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
         """Read one page image and return the value that answers `question`."""
         if (doc, page) not in ctx.deps.library.texts:
             raise ModelRetry(f"There is no page {page} in {doc!r}; use ids from search_pages.")
+        if (doc, page, question) in ctx.deps.readings:
+            return ctx.deps.readings[(doc, page, question)]
         image = page_image(ctx.deps.index_dir / doc, page).read_bytes()
         result = await ctx.deps.reader.run(
             [question, BinaryContent(data=image, media_type="image/png")], usage=ctx.usage
         )
-        reading = result.output
+        reading = ctx.deps.readings[(doc, page, question)] = result.output
         values = ctx.deps.read.setdefault((doc, page), set())
         if reading.found and reading.value is not None:
             values.add(abs(reading.value))

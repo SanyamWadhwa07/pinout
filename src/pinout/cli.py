@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dotenv import load_dotenv
+from pydantic_ai.exceptions import UsageLimitExceeded
 
 from pinout.ingest import ingest, page_image
 from pinout.schema import Answer
@@ -175,7 +176,13 @@ def ask(question: str) -> None:
                 return event
         raise RuntimeError("the agent run ended without an answer")
 
-    result = asyncio.run(run())
+    try:
+        result = asyncio.run(run())
+    except UsageLimitExceeded:
+        raise SystemExit(
+            f"Stopped after {MAX_REQUESTS} model requests without an answer every value of which "
+            "is printed on a page it read. Try asking about one part and one value at a time."
+        ) from None
     answer: Answer = result["answer"]
     print(f"\n{answer.answer}\n")
     crops = _home() / "crops"

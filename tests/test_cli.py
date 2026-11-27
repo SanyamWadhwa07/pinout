@@ -1,8 +1,10 @@
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 import torch
 from conftest import WritePdf
+from pydantic_ai.exceptions import UsageLimitExceeded
 
 from pinout.cli import main
 
@@ -75,4 +77,20 @@ def test_ask_before_indexing_says_what_to_run(
     monkeypatch.setenv("GROQ_API_KEY", "a-key")
     monkeypatch.setattr("sys.argv", ["pinout", "ask", "Can a pin drive 1.2 A?"])
     with pytest.raises(SystemExit, match="run `pinout index` first"):
+        main()
+
+
+def test_ask_that_hits_the_request_cap_says_so_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def capped(*args: object) -> AsyncIterator[dict[str, object]]:
+        raise UsageLimitExceeded("The next request would exceed the request_limit of 30")
+        yield {}
+
+    monkeypatch.setenv("PINOUT_HOME", str(tmp_path))
+    monkeypatch.setenv("GROQ_API_KEY", "a-key")
+    monkeypatch.setattr("pinout.cli._library", lambda *_: object())
+    monkeypatch.setattr("pinout.agent.run_events", capped)
+    monkeypatch.setattr("sys.argv", ["pinout", "ask", "Can a pin drive 1.2 A?"])
+    with pytest.raises(SystemExit, match="Stopped after 30 model requests"):
         main()
