@@ -8,8 +8,7 @@ from pinout.cli import _home
 from pinout.gate import numbers_on, readable
 
 QUESTIONS = [
-    json.loads(line)
-    for line in Path("eval/datasheetqa.jsonl").read_text(encoding="utf-8").splitlines()
+    json.loads(line) for line in Path("eval/dev.jsonl").read_text(encoding="utf-8").splitlines()
 ]
 HAVE_PDFS = all((_home() / f"{a['doc']}.pdf").exists() for q in QUESTIONS for a in q["answers"])
 

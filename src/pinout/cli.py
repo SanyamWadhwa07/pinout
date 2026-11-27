@@ -188,13 +188,15 @@ def ask(question: str) -> None:
     print(f"\n{result['requests']} model requests, pages read: {sorted(deps.read)}")
 
 
-def evaluate(step: str, system: str | None, limit: int | None, subset: int | None) -> None:
+def evaluate(
+    step: str, system: str | None, split: str, limit: int | None, subset: int | None
+) -> None:
     from pinout import evaluate as ev
 
     index_dir, cache = _home() / "index", _home() / "cache.sqlite"
     if step == "score":
-        report = ev.score(index_dir)
-        (ev.RESULTS / "summary.md").write_text(report, encoding="utf-8")
+        report = ev.score(index_dir, split)
+        (ev.results_dir(split) / "summary.md").write_text(report, encoding="utf-8")
         print(report)
         return
 
@@ -202,28 +204,25 @@ def evaluate(step: str, system: str | None, limit: int | None, subset: int | Non
     from pinout.textrag import TextIndex
 
     keys = _keys() if step == "run" else {}
-    questions = ev.load_questions()[:limit]
+    questions = ev.load_questions(split)[:limit]
     if subset:
         questions = ev.stratified_subset(questions, subset)
     library = _library(tuple(s["id"] for s in _datasheets()))
     if step == "retrieval":
-        ev.retrieval(questions, library, TextIndex(library.texts))
+        ev.retrieval(questions, library, TextIndex(library.texts), split)
     elif system == "A":
         answer = ev.system_a(TextIndex(library.texts), chain(VISION, cache, keys))
-        asyncio.run(ev.run_system("A", questions, answer))
+        asyncio.run(ev.run_system("A", questions, answer, split))
     elif system == "B":
-        asyncio.run(
-            ev.run_system(
-                "B", questions, ev.system_b(library, index_dir, chain(VISION, cache, keys))
-            )
-        )
+        answer = ev.system_b(library, index_dir, chain(VISION, cache, keys))
+        asyncio.run(ev.run_system("B", questions, answer, split))
     else:
         # Only the first planner: a fallback would switch C to another model mid-run when the
         # first hits its daily cap. Hitting the cap stops the run instead.
         planner = chain(PLANNER[:1], cache, keys)
         reader = chain(VISION, cache, keys)
         answer = ev.system_c(library, index_dir, planner, reader, MAX_REQUESTS)
-        asyncio.run(ev.run_system("C", questions, answer))
+        asyncio.run(ev.run_system("C", questions, answer, split))
 
 
 def mcp() -> None:
@@ -271,6 +270,9 @@ def main() -> None:
     eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
     eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
+    eval_parser.add_argument(
+        "--split", choices=["dev", "test"], default="dev", help="dev for tuning, test held out"
+    )
     eval_parser.add_argument("--limit", type=int, help="only the first N questions")
     eval_parser.add_argument(
         "--subset", type=int, help="N questions stratified by type, fixed seed (C runs on 12)"
@@ -287,6 +289,6 @@ def main() -> None:
     elif args.command == "eval":
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B or C")
-        evaluate(args.step, args.system, args.limit, args.subset)
+        evaluate(args.step, args.system, args.split, args.limit, args.subset)
     else:
         ask(args.question)

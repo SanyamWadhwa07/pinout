@@ -8,10 +8,10 @@ over the same chunks with the document name in front, and reciprocal rank fusion
 the top 50 from each. Only its Qdrant store is replaced, by exact cosine search in memory,
 which returns the same ranking.
 
-    uv run --group bench python bench/baseline_d.py
+    uv run --group bench python bench/baseline_d.py [dev|test]
 
 Docling's parse of each datasheet is cached under $PINOUT_HOME/bench/docling, so only the
-first run is slow. Writes results/retrieval-d.jsonl: per question, the pages of D's top 5
+first run is slow. Writes results/<split>/retrieval-d.jsonl: per question, the pages of D's top 5
 chunks in rank order. A chunk can span pages, so that list can be longer than 5; this is
 the hit@5 rule of datasheet-rag's own evaluation.
 """
@@ -37,8 +37,9 @@ from datasheet_rag.chunk import Chunk, chunk_document
 
 HOME = Path(os.environ.get("PINOUT_HOME") or Path.home() / ".pinout")
 DATASHEETS = Path("src/pinout/datasheets.toml")
-QUESTIONS = Path("eval/datasheetqa.jsonl")
-OUT = Path("results/retrieval-d.jsonl")
+SPLIT = sys.argv[1] if len(sys.argv) > 1 else "dev"
+QUESTIONS = Path(f"eval/{SPLIT}.jsonl")
+OUT = Path(f"results/{SPLIT}/retrieval-d.jsonl")
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 RRF_K, CANDIDATES, K = 60, 50, 5
@@ -101,6 +102,8 @@ def main() -> None:
     rows, covered = [], []
     for line in QUESTIONS.read_text(encoding="utf-8").splitlines():
         q = json.loads(line)
+        if q.get("unanswerable"):
+            continue
         query = model.encode(QUERY_PREFIX + q["question"], normalize_embeddings=True)
         dense = list(np.argsort(-(vectors @ query), kind="stable")[:CANDIDATES])
         sparse = list(

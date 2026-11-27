@@ -75,7 +75,9 @@ async def test_run_system_resumes_and_records_failures(
     await run_system("A", questions[:2], answer)
     await run_system("A", questions, answer)
 
-    rows = [Row.model_validate_json(x) for x in Path("results/A.jsonl").read_text().splitlines()]
+    rows = [
+        Row.model_validate_json(x) for x in Path("results/dev/A.jsonl").read_text().splitlines()
+    ]
     assert calls == ["a", "b", "c"]
     assert [(r.id, r.requests, r.error is None) for r in rows] == [
         ("a", 2, True),
@@ -89,20 +91,20 @@ def test_score_rebuilds_the_tables_from_results(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     Path("eval").mkdir()
-    Path("results").mkdir()
+    Path("results/dev").mkdir(parents=True)
     (tmp_path / "index" / "esp32").mkdir(parents=True)
     (tmp_path / "index" / "esp32" / "text.json").write_text(json.dumps(["p1", "IOH 40 mA"]))
     q = Question(
         id="b01", type="table", question="?", answers=[ESP32.model_copy(update={"pages": [2]})]
     )
-    Path("eval/datasheetqa.jsonl").write_text(q.model_dump_json() + "\n")
+    Path("eval/dev.jsonl").write_text(q.model_dump_json() + "\n")
     answer = Answer(answer="No.", claims=[claim(40, "mA", page=2), claim(12, "mA", page=2)])
     row = Row(id="b01", answer=answer, requests=5, pages=[("esp32", 2)])
-    Path("results/C.jsonl").write_text(row.model_dump_json() + "\n")
+    Path("results/dev/C.jsonl").write_text(row.model_dump_json() + "\n")
     rankings = {PINOUT: [["esp32", 1], ["esp32", 2]]}
-    Path("results/retrieval.jsonl").write_text(json.dumps({"id": "b01", "rankings": rankings}))
+    Path("results/dev/retrieval.jsonl").write_text(json.dumps({"id": "b01", "rankings": rankings}))
     other = {"id": "b01", "rankings": {"D": [["esp32", 1]]}}
-    Path("results/retrieval-d.jsonl").write_text(json.dumps(other))
+    Path("results/dev/retrieval-d.jsonl").write_text(json.dumps(other))
 
     report = score(tmp_path / "index")
 
@@ -143,20 +145,20 @@ def test_score_compares_systems_on_the_questions_they_share(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     Path("eval").mkdir()
-    Path("results").mkdir()
+    Path("results/dev").mkdir(parents=True)
     (tmp_path / "index" / "esp32").mkdir(parents=True)
     (tmp_path / "index" / "esp32" / "text.json").write_text(json.dumps(["IOH 40 mA"]))
     gold = ESP32.model_copy(update={"pages": [1]})
     qs = [Question(id=i, type="table", question="?", answers=[gold]) for i in ("a", "b")]
-    Path("eval/datasheetqa.jsonl").write_text("".join(q.model_dump_json() + "\n" for q in qs))
+    Path("eval/dev.jsonl").write_text("".join(q.model_dump_json() + "\n" for q in qs))
     right = Answer(answer="No.", claims=[claim(40, "mA", page=1)])
     wrong = Answer(answer="No.", claims=[claim(12, "mA", page=1)])
     a_rows = [
         Row(id="a", answer=wrong, requests=1, pages=[]),
         Row(id="b", answer=right, requests=1, pages=[]),
     ]
-    Path("results/A.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in a_rows))
-    Path("results/C.jsonl").write_text(
+    Path("results/dev/A.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in a_rows))
+    Path("results/dev/C.jsonl").write_text(
         Row(id="a", answer=right, requests=9, pages=[]).model_dump_json()
     )
 
@@ -185,5 +187,5 @@ async def test_run_system_stops_at_a_rate_limit_without_recording_it(
 
     assert calls == ["a", "b"]
     assert [
-        Row.model_validate_json(x).id for x in Path("results/A.jsonl").read_text().splitlines()
+        Row.model_validate_json(x).id for x in Path("results/dev/A.jsonl").read_text().splitlines()
     ] == ["a"]

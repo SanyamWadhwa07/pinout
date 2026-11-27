@@ -23,8 +23,7 @@ if TYPE_CHECKING:
     from pinout.search import Library
     from pinout.textrag import TextIndex
 
-QUESTIONS = Path("eval/datasheetqa.jsonl")
-RESULTS = Path("results")
+SPLITS = ("dev", "test")  # dev for tuning; test is held out, its hash in eval/test.sha256
 TOLERANCE = 0.02  # relative; datasheet values are exact, this only absorbs float noise
 RECALL_AT = 5
 B_PAGES = 3  # page images in system B's single answer pass
@@ -50,7 +49,10 @@ class Question(BaseModel):
     id: str
     type: str
     question: str
-    answers: list[Gold]
+    answers: list[Gold]  # empty for an unanswerable question
+    source: str = ""  # the forum thread the question comes from
+    # Why no datasheet answers it: "not_printed", "typical_only" or "not_in_corpus".
+    unanswerable: str = ""
 
 
 class Row(BaseModel):
@@ -63,9 +65,13 @@ class Row(BaseModel):
     pages: list[Page]
 
 
-def load_questions() -> list[Question]:
-    lines = QUESTIONS.read_text(encoding="utf-8").splitlines()
+def load_questions(split: str = "dev") -> list[Question]:
+    lines = (Path("eval") / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()
     return [Question.model_validate_json(line) for line in lines]
+
+
+def results_dir(split: str) -> Path:
+    return Path("results") / split
 
 
 def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[Question]:
@@ -92,15 +98,16 @@ async def run_system(
     name: str,
     questions: list[Question],
     answer: Callable[[Question, RunUsage], Awaitable[tuple[Answer, list[Page]]]],
+    split: str = "dev",
 ) -> None:
-    """Append one Row per question to results/<name>.jsonl, skipping questions already done.
+    """Append one Row per question to results/<split>/<name>.jsonl, skipping questions done.
 
     A rate limit the provider's retries could not wait out (a daily cap) ends the run with
     nothing written, so rerunning resumes at that question. Any other failure (retries
     exhausted, request cap) is written with its error and counts as wrong.
     """
-    RESULTS.mkdir(exist_ok=True)
-    path = RESULTS / f"{name}.jsonl"
+    results_dir(split).mkdir(parents=True, exist_ok=True)
+    path = results_dir(split) / f"{name}.jsonl"
     done = {Row.model_validate_json(line).id for line in _lines(path)}
     for q in questions:
         if q.id in done:
@@ -181,10 +188,15 @@ def system_c(
     return answer
 
 
-def retrieval(questions: list[Question], library: Library, index: TextIndex) -> None:
-    """Write each retriever's top pages per question to results/retrieval.jsonl. No API calls."""
+def retrieval(
+    questions: list[Question], library: Library, index: TextIndex, split: str = "dev"
+) -> None:
+    """Write each retriever's top pages per answerable question to
+    results/<split>/retrieval.jsonl. No API calls."""
     rows = []
     for q in questions:
+        if q.unanswerable:
+            continue
         text_pages: list[Page] = []
         for chunk in index.search(q.question, k=20):
             if (chunk.doc, chunk.page) not in text_pages:
@@ -199,8 +211,8 @@ def retrieval(questions: list[Question], library: Library, index: TextIndex) -> 
             PINOUT: [(h.doc, h.page) for h in library.search(q.question)],
         }
         rows.append({"id": q.id, "rankings": {k: v[:RECALL_AT] for k, v in rankings.items()}})
-    RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "retrieval.jsonl").write_text(
+    results_dir(split).mkdir(parents=True, exist_ok=True)
+    (results_dir(split) / "retrieval.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
     )
 
@@ -228,9 +240,10 @@ def recall(q: Question, pages: list[Page]) -> float:
     return sum(found) / len(found)
 
 
-def score(index_dir: Path) -> str:
-    """Rebuild every figure from results/ as a Markdown report; no model is loaded or called."""
-    questions = load_questions()
+def score(index_dir: Path, split: str = "dev") -> str:
+    """Rebuild every figure from results/<split>/ as a Markdown report; no model is loaded or
+    called. Unanswerable questions are left out of these tables."""
+    questions = [q for q in load_questions(split) if not q.unanswerable]
     texts: dict[Page, str] = {}
     for doc_dir in index_dir.iterdir():
         for page, text in enumerate(page_texts(doc_dir), start=1):
@@ -286,10 +299,10 @@ def score(index_dir: Path) -> str:
 
     results = {
         path.stem: {r.id: r for r in map(Row.model_validate_json, _lines(path))}
-        for path in sorted(RESULTS.glob("*.jsonl"))
+        for path in sorted(results_dir(split).glob("*.jsonl"))
         if not path.stem.startswith("retrieval")
     }
-    lines = [f"DatasheetQA: {len(questions)} questions; question counts in brackets."]
+    lines = [f"DatasheetQA {split}: {len(questions)} answerable questions; counts in brackets."]
     if results:
         heading = "Answers correct, out of the questions each system has run:"
         lines += answer_table(heading, questions)
@@ -298,7 +311,7 @@ def score(index_dir: Path) -> str:
             shared = [q for q in questions if q.id in common]
             lines += answer_table(f"On the {len(shared)} questions every system has run:", shared)
 
-    rankings = _rankings()
+    rankings = _rankings(results_dir(split))
     if rankings:
         by_id = {q.id: q for q in questions}
         scored = {
@@ -320,19 +333,20 @@ def score(index_dir: Path) -> str:
             _, low, high = bootstrap(list(values.values()))
             cells.append(f"[{low:.2f}, {high:.2f}]")
             lines.append("| " + " | ".join(cells) + " |")
-        ours = scored[PINOUT]
-        lines += [
-            "",
-            f"{PINOUT} minus each other retriever, paired over the same questions:",
-            "",
-            "| Retriever | Difference in recall@5 | 95% CI |",
-            "|---|---|---|",
-        ]
-        for name, values in scored.items():
-            if name != PINOUT:
-                ids = sorted(values.keys() & ours.keys())
-                diff, low, high = bootstrap([ours[i] for i in ids], [values[i] for i in ids])
-                lines.append(f"| {name} | {diff:+.2f} | [{low:+.2f}, {high:+.2f}] |")
+        ours = scored.get(PINOUT)
+        if ours:
+            lines += [
+                "",
+                f"{PINOUT} minus each other retriever, paired over the same questions:",
+                "",
+                "| Retriever | Difference in recall@5 | 95% CI |",
+                "|---|---|---|",
+            ]
+            for name, values in scored.items():
+                if name != PINOUT:
+                    ids = sorted(values.keys() & ours.keys())
+                    diff, low, high = bootstrap([ours[i] for i in ids], [values[i] for i in ids])
+                    lines.append(f"| {name} | {diff:+.2f} | [{low:+.2f}, {high:+.2f}] |")
     return "\n".join(lines) + "\n"
 
 
@@ -348,10 +362,10 @@ def bootstrap(
     return sum(values) / len(values), means[int(0.025 * resamples)], means[int(0.975 * resamples)]
 
 
-def _rankings() -> dict[str, dict[str, list[Page]]]:
-    """Each retriever's top pages per question, from results/retrieval*.jsonl."""
+def _rankings(folder: Path) -> dict[str, dict[str, list[Page]]]:
+    """Each retriever's top pages per question, from retrieval*.jsonl in `folder`."""
     rankings: dict[str, dict[str, list[Page]]] = {}
-    for path in sorted(RESULTS.glob("retrieval*.jsonl")):
+    for path in sorted(folder.glob("retrieval*.jsonl")):
         for row in map(json.loads, _lines(path)):
             for name, pages in row["rankings"].items():
                 rankings.setdefault(name, {})[row["id"]] = [(p[0], p[1]) for p in pages]
