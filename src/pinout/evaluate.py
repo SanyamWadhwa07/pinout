@@ -53,6 +53,8 @@ class Question(BaseModel):
     source: str = ""  # the forum thread the question comes from
     # Why no datasheet answers it: "not_printed", "typical_only" or "not_in_corpus".
     unanswerable: str = ""
+    # For a typical_only question, the typical value printed, which is no guaranteed limit.
+    evidence: list[Gold] = []
 
 
 class Row(BaseModel):

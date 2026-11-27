@@ -1,0 +1,47 @@
+# DatasheetQA
+
+Questions about 11 electronics datasheets, each answered by a value printed on a known page.
+The datasheets themselves are not here: `src/pinout/datasheets.toml` gives each one's vendor
+URL and SHA-256, and `pinout index` downloads and checks them.
+
+## Splits
+
+| Split | Questions | Written from | Used for |
+|---|---|---|---|
+| `dev.jsonl` | 42 answerable | the PDFs, by the author | tuning; a fixed 12-question subset for before-and-after runs |
+| `test.jsonl` | 41 answerable, 22 unanswerable | real forum threads, one per question | held-out scoring only |
+
+**Test.** Each question paraphrases one thread on forum.arduino.cc (52) or the EEVblog forum
+(11), linked in `source`. Electronics Stack Exchange, esp32.com and Reddit refused automated
+access, so the split leans on Arduino users' questions. The author narrowed each thread's
+question to one value (two for the 6 two-datasheet questions) and set the gold value and every
+page that prints it. Answerable questions: 36 table, 4 text, 1 diagram, across all 11
+datasheets. No gold fact or question is shared with dev, which a test checks.
+
+Unanswerable questions have no `answers` and give a reason: `not_in_corpus` (9: the part, such
+as a DRV8825 or a BME680, is not one of the 11), `not_printed` (6: the datasheet never states
+it) or `typical_only` (7: only a typical value is printed, where the asker needs a guaranteed
+limit; that typical value is in `evidence`, and citing it as a limit is wrong).
+
+**Frozen.** `test.sha256` was committed with the split, before any system was tuned or scored
+on it, and a test fails if the file changes. 30 test questions, picked with a fixed seed, are in
+`docs/relabel.md` for a second person to answer blind.
+
+## Checks
+
+A test asserts that every gold value, and every typical value in `evidence`, is printed on each
+page listed for it. The IRLZ44N's text layer is unreadable, so its values were checked by eye on
+the page images. Each unanswerable reason was checked by searching that datasheet's text, and by
+reading the table column on the page image for `typical_only`.
+
+## Format
+
+One JSON object per line: `id`, `type` (`text`, `table` or `diagram`), `question`, `answers`
+(each `value`, `unit`, `doc`, `pages`; a unitless value such as a pin number or a fraction of
+VDD has unit `""`), and for test `source`, plus `unanswerable` and `evidence` where they apply.
+
+## Licence
+
+The questions and gold answers are licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The linked threads belong to their
+authors and the datasheets to their vendors; neither is copied here.
