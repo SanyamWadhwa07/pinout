@@ -234,9 +234,6 @@ def retrieval(
             "A: bge-small text chunks": text_pages,
             "BM25 alone": [library.pages[i] for i in library.rank_text(q.question)],
             "colSmol alone": [library.pages[i] for i in library.rank_visual(q.question)],
-            "Pinout hybrid without part routing": [
-                (h.doc, h.page) for h in library.search(q.question, route=False)
-            ],
             PINOUT: [(h.doc, h.page) for h in library.search(q.question)],
         }
         rows.append({"id": q.id, "rankings": {k: v[:RECALL_AT] for k, v in rankings.items()}})
