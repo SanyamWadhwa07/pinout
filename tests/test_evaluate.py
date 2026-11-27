@@ -14,6 +14,7 @@ from pinout.evaluate import (
     correct,
     matches,
     recall,
+    relabel_sheet,
     run_system,
     score,
     stratified_subset,
@@ -189,3 +190,21 @@ async def test_run_system_stops_at_a_rate_limit_without_recording_it(
     assert [
         Row.model_validate_json(x).id for x in Path("results/dev/A.jsonl").read_text().splitlines()
     ] == ["a"]
+
+
+def test_relabel_sheet_is_fixed_by_the_seed_and_shows_no_answers() -> None:
+    qs = [
+        Question(
+            id=f"x{i:02d}",
+            type="table",
+            question=f"What is the value of parameter {i}?",
+            answers=[ESP32.model_copy(update={"value": 1000 + i})],
+            source=f"https://forum.example/t/{i}",
+        )
+        for i in range(40)
+    ]
+    sheet = relabel_sheet(qs, n=30, seed=0)
+    assert sheet == relabel_sheet(qs, n=30, seed=0)
+    assert sheet.count("\n## x") == 30
+    assert "https://forum.example/t/" in sheet
+    assert not any(str(1000 + i) in sheet for i in range(40))

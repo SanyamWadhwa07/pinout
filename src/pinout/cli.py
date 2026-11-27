@@ -199,6 +199,11 @@ def evaluate(
         (ev.results_dir(split) / "summary.md").write_text(report, encoding="utf-8")
         print(report)
         return
+    if step == "relabel":
+        sheet = Path("docs") / "relabel.md"
+        sheet.write_text(ev.relabel_sheet(ev.load_questions(split)), encoding="utf-8")
+        print(f"{sheet}: 30 {split} questions to label blind")
+        return
 
     from pinout.models import PLANNER, VISION, chain
     from pinout.textrag import TextIndex
@@ -268,7 +273,7 @@ def main() -> None:
     web_parser = commands.add_parser("web", help="a local web app; visitors bring their own key")
     web_parser.add_argument("--port", type=int, default=8000)
     eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
-    eval_parser.add_argument("step", choices=["retrieval", "run", "score"])
+    eval_parser.add_argument("step", choices=["retrieval", "run", "score", "relabel"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
     eval_parser.add_argument(
         "--split", choices=["dev", "test"], default="dev", help="dev for tuning, test held out"

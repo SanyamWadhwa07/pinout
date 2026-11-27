@@ -74,6 +74,33 @@ def results_dir(split: str) -> Path:
     return Path("results") / split
 
 
+def relabel_sheet(questions: list[Question], n: int = 30, seed: int = 0) -> str:
+    """A Markdown sheet of `n` questions picked with a fixed seed, with their sources and no
+    answers, for a second person to label blind."""
+    picked = sorted(random.Random(seed).sample(range(len(questions)), n))
+    lines = [
+        "# Blind relabelling sheet",
+        "",
+        f"{n} questions picked from the test split with random seed {seed}. Answer each from the",
+        "datasheets alone, without looking at eval/test.jsonl or any system's output. Write the",
+        "value and unit, the datasheet and every page that prints it, or `unanswerable` and why.",
+    ]
+    for i in picked:
+        q = questions[i]
+        lines += [
+            "",
+            f"## {q.id}",
+            "",
+            q.question,
+            "",
+            f"Source: {q.source}" if q.source else "Source: none",
+            "",
+            "- Answer (value and unit):",
+            "- Datasheet and pages:",
+        ]
+    return "\n".join(lines) + "\n"
+
+
 def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[Question]:
     """`n` questions drawn at random with a fixed seed, split across question types in
     proportion to the full set (largest remainder), returned in file order."""
