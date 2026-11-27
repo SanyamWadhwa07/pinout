@@ -1,4 +1,5 @@
 from pinout.gate import Page, numbers_on, problems, readable
+from pinout.ingest import Word
 from pinout.schema import Answer, Claim
 
 EN_DASH = chr(0x2013)
@@ -65,3 +66,47 @@ def test_readable() -> None:
 def test_numbers_on_does_not_split_digits() -> None:
     assert numbers_on("1.5 A, 140 mA, 3.3V") == {1.5, 140.0, 3.3}
     assert 40.0 not in numbers_on("140 mA")
+
+
+def test_numbers_on_skips_digits_inside_names() -> None:
+    assert numbers_on("ESP32 GPIO34 VDD3P3_CPU ADC2_CH8") == set()
+
+
+def test_numbers_on_reads_leading_dots_and_thousands_separators() -> None:
+    assert numbers_on("R = .004 Ω, 100,000 cycles, pins 10,11") == {0.004, 100000.0, 10.0, 11.0}
+
+
+def test_rejects_a_number_that_is_only_part_of_a_name() -> None:
+    texts = {("esp32", 5): "ESP32 Series Datasheet. IOH source current 40 mA"}
+    assert problems(answer(32), read(("esp32", 5)), texts)
+
+
+# A table row and a page-number footer, as word boxes: text, left, top, right, bottom.
+ROWS: list[Word] = [
+    ("High-level", 20, 100, 90, 112),
+    ("source", 95, 100, 140, 112),
+    ("current", 145, 100, 200, 112),
+    ("40", 400, 100, 415, 112),
+    ("mA", 430, 100, 450, 112),
+    ("Espressif", 20, 900, 90, 912),
+    ("Systems", 95, 900, 150, 912),
+    ("52", 500, 900, 515, 912),
+]
+ROW_TEXT = {("esp32", 5): " ".join(w[0] for w in ROWS)}
+
+
+def claim(value: float, quote: str) -> Answer:
+    return Answer(
+        answer="No.",
+        claims=[Claim(value=value, unit="mA", doc="esp32", page=5, quote=quote)],
+    )
+
+
+def test_a_value_must_be_in_a_row_that_matches_its_quote() -> None:
+    def words(page: Page) -> list[Word]:
+        return ROWS
+
+    quoted = claim(40, "High-level source current 40 mA")
+    assert problems(quoted, read(("esp32", 5)), ROW_TEXT, words) == []
+    [issue] = problems(claim(52, "IOH source current 52 mA"), read(("esp32", 5)), ROW_TEXT, words)
+    assert "not in a row that matches your quote" in issue

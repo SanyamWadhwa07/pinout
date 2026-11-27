@@ -13,7 +13,7 @@ from pydantic_ai.models import Model
 
 from pinout.compute import compute as unit_compute
 from pinout.gate import Page, problems
-from pinout.ingest import page_image
+from pinout.ingest import Word, page_image, page_words
 from pinout.schema import Answer, PageHit, Reading
 
 if TYPE_CHECKING:
@@ -93,7 +93,10 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
 
     @agent.output_validator
     def gate(ctx: RunContext[Deps], answer: Answer) -> Answer:
-        issues = problems(answer, ctx.deps.read, ctx.deps.library.texts)
+        def words(page: Page) -> list[Word]:
+            return page_words(ctx.deps.index_dir / page[0], page[1])
+
+        issues = problems(answer, ctx.deps.read, ctx.deps.library.texts, words)
         if issues:
             ctx.deps.rejected.append("\n".join(issues))
             raise ModelRetry("\n".join(issues))
