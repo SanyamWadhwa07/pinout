@@ -28,7 +28,7 @@ def client(tmp_path: Path, asked: list[AskRequest]) -> TestClient:
         yield {"type": "rejected", "text": "esp32 page 52 was not read in this run"}
         yield {"type": "answer", "answer": Answer(answer="No.", claims=[]), "requests": 3}
 
-    return TestClient(build_app(FakeLibrary, tmp_path, ask))  # type: ignore[arg-type]
+    return TestClient(build_app(FakeLibrary, tmp_path, ask), base_url="http://localhost")  # type: ignore[arg-type]
 
 
 def events(response: Any) -> list[dict[str, Any]]:
@@ -83,7 +83,7 @@ def test_a_failed_run_ends_the_stream_with_the_providers_error(tmp_path: Path) -
         yield {"type": "step", "text": 'search_pages({"query":"IOH"})'}
         raise ExceptionGroup("All models failed", [ValueError("API key not valid")])
 
-    web = TestClient(build_app(FakeLibrary, tmp_path, ask))  # type: ignore[arg-type]
+    web = TestClient(build_app(FakeLibrary, tmp_path, ask), base_url="http://localhost")  # type: ignore[arg-type]
     response = web.post("/api/ask", json={"question": "?", "gemini_key": "bad"})
     assert events(response)[-1] == {"type": "error", "text": "ValueError: API key not valid"}
 
@@ -95,7 +95,17 @@ def test_a_bad_request_gets_a_clear_400(tmp_path: Path) -> None:
         response = web.post("/api/ask", json=body)
         assert response.status_code == 400
         assert isinstance(response.json()["error"], str)
-    response = web.post("/api/ask", content=b"not json")
+    response = web.post(
+        "/api/ask", content=b"not json", headers={"content-type": "application/json"}
+    )
     assert response.status_code == 400
     assert isinstance(response.json()["error"], str)
     assert asked == []
+
+
+def test_only_local_json_requests_are_served(tmp_path: Path) -> None:
+    web = client(tmp_path, [])
+    assert web.get("/", headers={"host": "evil.example"}).status_code == 400
+    body = '{"question": "?", "groq_key": "q"}'
+    plain = web.post("/api/ask", content=body, headers={"content-type": "text/plain"})
+    assert plain.status_code == 415

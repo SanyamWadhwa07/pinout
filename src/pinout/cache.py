@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -53,8 +54,9 @@ class CachedModel(WrapperModel):
     def __init__(self, wrapped: Model, db: Path) -> None:
         super().__init__(wrapped)
         db.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(db)
-        self._db.execute("CREATE TABLE IF NOT EXISTS calls (key TEXT PRIMARY KEY, response TEXT)")
+        self._db = db
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS calls (key TEXT PRIMARY KEY, response TEXT)")
 
     async def request(
         self,
@@ -64,13 +66,14 @@ class CachedModel(WrapperModel):
     ) -> ModelResponse:
         name = f"{self.wrapped.system}:{self.wrapped.model_name}"
         key = cache_key(name, messages, model_settings, model_request_parameters)
-        row = self._db.execute("SELECT response FROM calls WHERE key = ?", (key,)).fetchone()
+        with closing(sqlite3.connect(self._db)) as conn:
+            row = conn.execute("SELECT response FROM calls WHERE key = ?", (key,)).fetchone()
         if row:
             return _RESPONSE.validate_json(row[0])
         response = await super().request(messages, model_settings, model_request_parameters)
-        self._db.execute(
-            "INSERT INTO calls VALUES (?, ?)",
-            (key, _RESPONSE.dump_json(response).decode()),
-        )
-        self._db.commit()
+        with closing(sqlite3.connect(self._db)) as conn, conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO calls VALUES (?, ?)",
+                (key, _RESPONSE.dump_json(response).decode()),
+            )
         return response

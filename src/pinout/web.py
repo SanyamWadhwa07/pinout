@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import anyio
 from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import (
     FileResponse,
@@ -27,6 +31,9 @@ if TYPE_CHECKING:
     from pinout.search import Library
 
 INDEX_HTML = Path(__file__).with_name("index.html")
+# Only this machine's own names, so a web page elsewhere can't reach the app through DNS
+# rebinding and spend a visitor's key.
+HOSTS = ["127.0.0.1", "localhost"]
 
 
 class AskRequest(BaseModel):
@@ -45,6 +52,8 @@ def build_app(library: Callable[[], Library], index_dir: Path, ask: Ask) -> Star
 
     async def api_ask(request: Request) -> Response:
         """Stream the run as newline-delimited JSON, one event a line, as it happens."""
+        if not request.headers.get("content-type", "").startswith("application/json"):
+            return JSONResponse({"error": "Send the question as application/json."}, 415)
         try:
             body = AskRequest.model_validate_json(await request.body())
         except ValidationError:
@@ -72,13 +81,20 @@ def build_app(library: Callable[[], Library], index_dir: Path, ask: Ask) -> Star
         png = cited_crop(index_dir / doc, number, value, quote)
         return Response(png, media_type="image/png")
 
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        await anyio.to_thread.run_sync(library)  # load the index before the first visitor
+        yield
+
     return Starlette(
+        lifespan=lifespan,
+        middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)],
         routes=[
             Route("/", home),
             Route("/api/ask", api_ask, methods=["POST"]),
             Route("/page/{doc}/{page:int}.png", page),
             Route("/crop/{doc}/{page:int}.png", crop),
-        ]
+        ],
     )
 
 
