@@ -1,8 +1,9 @@
 # Blind relabelling sheet
 
-30 questions picked from the test split with random seed 0. Answer each from the
-datasheets alone, without looking at eval/test.jsonl or any system's output. Write the
-value and unit, the datasheet and every page that prints it, or `unanswerable` and why.
+30 questions picked from the test split with random seed 0.
+Answer each from the datasheets alone, without looking at eval/test.jsonl or any
+system's output. Write the value and unit, the datasheet and every page that prints
+it, or `unanswerable` and why.
 
 ## x03
 

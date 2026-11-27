@@ -203,8 +203,20 @@ def test_relabel_sheet_is_fixed_by_the_seed_and_shows_no_answers() -> None:
         )
         for i in range(40)
     ]
-    sheet = relabel_sheet(qs, n=30, seed=0)
-    assert sheet == relabel_sheet(qs, n=30, seed=0)
+    sheet = relabel_sheet(qs, "test", n=30, seed=0)
+    assert sheet == relabel_sheet(qs, "test", n=30, seed=0)
     assert sheet.count("\n## x") == 30
     assert "https://forum.example/t/" in sheet
     assert not any(str(1000 + i) in sheet for i in range(40))
+
+
+def test_relabel_sheet_takes_every_question_of_a_small_split() -> None:
+    qs = [Question(id=f"y{i}", type="text", question=f"Q{i}?", answers=[]) for i in range(3)]
+    sheet = relabel_sheet(qs, "dev", n=30)
+    assert sheet.count("\n## y") == 3
+    assert "3 questions picked from the dev split" in sheet
+
+
+def test_an_unanswerable_question_is_never_correct() -> None:
+    q = Question(id="u1", type="table", question="?", answers=[], unanswerable="not_printed")
+    assert not correct(q, Answer(answer="It is 5 V.", claims=[claim(5, "V")]))

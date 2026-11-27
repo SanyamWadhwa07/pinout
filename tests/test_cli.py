@@ -30,6 +30,8 @@ def test_no_api_key_stops_before_loading_anything(
 ) -> None:
     monkeypatch.chdir(tmp_path)  # no .env here
     monkeypatch.setenv("PINOUT_HOME", str(tmp_path))  # nor here
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "dev.jsonl").write_text("")
     for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("pinout.cli._library", lambda *_: pytest.fail("loaded the library"))
@@ -93,4 +95,27 @@ def test_ask_that_hits_the_request_cap_says_so_in_one_line(
     monkeypatch.setattr("pinout.agent.run_events", capped)
     monkeypatch.setattr("sys.argv", ["pinout", "ask", "Can a pin drive 1.2 A?"])
     with pytest.raises(SystemExit, match="Stopped after 30 model requests"):
+        main()
+
+
+def test_index_refuses_a_pdf_whose_id_clashes(
+    write_pdf: WritePdf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PINOUT_HOME", str(tmp_path / "home"))
+    (tmp_path / "pdfs").mkdir()
+    write_pdf(tmp_path / "pdfs" / "Motor Driver.pdf", ["a"])
+    write_pdf(tmp_path / "pdfs" / "motor_driver.pdf", ["b"])
+    monkeypatch.setattr("sys.argv", ["pinout", "index", str(tmp_path / "pdfs")])
+    with pytest.raises(SystemExit, match="rename it"):
+        main()
+    (tmp_path / "pdfs" / "motor_driver.pdf").unlink()
+    write_pdf(tmp_path / "pdfs" / "ESP32.pdf", ["c"])
+    with pytest.raises(SystemExit, match="a datasheet Pinout ships with"):
+        main()
+
+
+def test_eval_outside_a_checkout_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["pinout", "eval", "score"])
+    with pytest.raises(SystemExit, match="clone of the repository"):
         main()

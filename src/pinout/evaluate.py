@@ -76,16 +76,18 @@ def results_dir(split: str) -> Path:
     return Path("results") / split
 
 
-def relabel_sheet(questions: list[Question], n: int = 30, seed: int = 0) -> str:
-    """A Markdown sheet of `n` questions picked with a fixed seed, with their sources and no
-    answers, for a second person to label blind."""
+def relabel_sheet(questions: list[Question], split: str, n: int = 30, seed: int = 0) -> str:
+    """A Markdown sheet of `n` questions (all of them, if fewer) picked with a fixed seed, with
+    their sources and no answers, for a second person to label blind."""
+    n = min(n, len(questions))
     picked = sorted(random.Random(seed).sample(range(len(questions)), n))
     lines = [
         "# Blind relabelling sheet",
         "",
-        f"{n} questions picked from the test split with random seed {seed}. Answer each from the",
-        "datasheets alone, without looking at eval/test.jsonl or any system's output. Write the",
-        "value and unit, the datasheet and every page that prints it, or `unanswerable` and why.",
+        f"{n} questions picked from the {split} split with random seed {seed}.",
+        f"Answer each from the datasheets alone, without looking at eval/{split}.jsonl or any",
+        "system's output. Write the value and unit, the datasheet and every page that prints",
+        "it, or `unanswerable` and why.",
     ]
     for i in picked:
         q = questions[i]
@@ -255,8 +257,12 @@ def matches(gold: Gold, claim: Claim) -> bool:
 
 
 def correct(q: Question, answer: Answer | None) -> bool:
-    return answer is not None and all(
-        any(matches(gold, claim) for claim in answer.claims) for gold in q.answers
+    """Every gold value is among the answer's claims. An unanswerable question has no gold
+    values, so it is never answered correctly this way."""
+    return (
+        answer is not None
+        and bool(q.answers)
+        and all(any(matches(gold, claim) for claim in answer.claims) for gold in q.answers)
     )
 
 
@@ -385,7 +391,11 @@ def bootstrap(
         values = [a - b for a, b in zip(values, baseline, strict=True)]
     rng = random.Random(0)
     means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(resamples))
-    return sum(values) / len(values), means[int(0.025 * resamples)], means[int(0.975 * resamples)]
+    return (
+        sum(values) / len(values),
+        means[int(0.025 * resamples)],
+        means[int(0.975 * resamples) - 1],
+    )
 
 
 def _rankings(folder: Path) -> dict[str, dict[str, list[Page]]]:

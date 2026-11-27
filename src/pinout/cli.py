@@ -79,9 +79,16 @@ def index(folder: Path | None) -> None:
         sources = {s["id"]: functools.partial(_download, s) for s in _datasheets()}
     else:
         pdfs = sorted(folder.glob("*.pdf"))
-        sources = {_doc_id(pdf): functools.partial(Path, pdf) for pdf in pdfs}
-        if not sources:
+        if not pdfs:
             raise SystemExit(f"No PDF files in {folder}")
+        taken = {s["id"]: "a datasheet Pinout ships with" for s in _datasheets()}
+        for path in pdfs:
+            if (clash := taken.get(_doc_id(path))) is not None:
+                raise SystemExit(
+                    f"{path.name} gets the id {_doc_id(path)!r}, as {clash} does; rename it."
+                )
+            taken[_doc_id(path)] = path.name
+        sources = {_doc_id(path): functools.partial(Path, path) for path in pdfs}
     visual: VisualIndex | None = None  # loaded only if a page needs embedding
     total_pages, total_seconds = 0, 0.0
     for name, pdf in sources.items():
@@ -200,6 +207,8 @@ def evaluate(
 ) -> None:
     from pinout import evaluate as ev
 
+    if not (Path("eval") / f"{split}.jsonl").exists():
+        raise SystemExit("pinout eval runs in a clone of the repository, which has eval/.")
     index_dir, cache = _home() / "index", _home() / "cache.sqlite"
     if step == "score":
         report = ev.score(index_dir, split)
@@ -208,8 +217,9 @@ def evaluate(
         return
     if step == "relabel":
         sheet = Path("docs") / "relabel.md"
-        sheet.write_text(ev.relabel_sheet(ev.load_questions(split)), encoding="utf-8")
-        print(f"{sheet}: 30 {split} questions to label blind")
+        text = ev.relabel_sheet(ev.load_questions(split), split)
+        sheet.write_text(text, encoding="utf-8")
+        print(f"{sheet}: {text.count(chr(10) + '## ')} {split} questions to label blind")
         return
 
     from pinout.models import PLANNER, VISION, chain
