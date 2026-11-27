@@ -4,6 +4,42 @@ All notable changes to Pinout are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-11-27
+
+### Added
+
+- One-line install: `uv tool install git+https://github.com/SanyamWadhwa07/pinout && pinout
+  index`. Pinout keeps its data in `~/.pinout` (or `PINOUT_HOME`), so it runs from any folder,
+  and `pinout index` downloads any datasheet it is missing. On Linux, torch comes from
+  PyTorch's CPU index instead of the CUDA build.
+- DatasheetQA gets a held-out test split: 41 answerable questions from linked forum threads and
+  22 the datasheets cannot answer, frozen by its SHA-256 before any tuning. The first 42
+  questions become the dev split; `pinout eval` takes `--split`, and `pinout eval relabel`
+  writes a sheet of 30 questions for a blind second labelling.
+- Page recall comes with 95% bootstrap intervals, and each retriever's paired difference from
+  Pinout's.
+- `bench/baseline_d.py`: the datasheet-rag pipeline (Docling chunks, BM25 and bge-small, RRF)
+  as a baseline.
+
+### Changed
+
+- BM25 sees each datasheet's id in front of every page, and part numbers' letter and digit
+  runs, so `74HC595` matches `SN74HC595`. Dev page recall@5 rose from 0.71 to 0.75.
+- The web app shows each crop full width under its value.
+
+### Fixed
+
+- The gate counted digits inside names (the 32 in ESP32) and accepted a value printed anywhere
+  on the page. It now takes only standalone numbers, reads `.004` and `100,000`, and needs the
+  value in a row that shares at least two words with the claim's quote.
+- Asking the reader the same thing about the same page again costs no request, and `pinout ask`
+  reports the 30-request cap in one line instead of a traceback.
+- The web app answers only to localhost and to JSON, loads the index at startup instead of on
+  the first request, and closes its cache connections.
+- A crop's edge no longer cuts through a line of text.
+- `pinout index <folder>` refuses PDFs whose ids would clash instead of skipping one, and
+  `pinout eval` outside a checkout says it needs one.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
@@ -28,10 +64,6 @@ All notable changes to Pinout are documented here. The format follows
   back as it happens; the web app streams them as newline-delimited JSON.
 - `pinout index <folder>` indexes your own PDFs, with time left shown as it goes, and resumes
   at the next page after a stop.
-- One-line install: `uv tool install git+https://github.com/SanyamWadhwa07/pinout && pinout
-  index`. Pinout keeps its data in `~/.pinout` (or `PINOUT_HOME`), so it runs from any folder,
-  and `pinout index` downloads any datasheet it is missing. On Linux, torch comes from
-  PyTorch's CPU index instead of the CUDA build.
 - `pinout eval run C --subset 12`: a fixed 12-question subset, stratified by question type,
   for the system that costs the most tokens. A run stops at a daily rate limit and resumes
   where it stopped.
