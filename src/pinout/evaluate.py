@@ -65,6 +65,9 @@ class Row(BaseModel):
     error: str | None = None
     requests: int
     pages: list[Page]
+    # Planner and reader together, as the provider reported them; a cached call counts as made.
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 def load_questions(split: str = "dev") -> list[Question]:
@@ -146,18 +149,33 @@ async def run_system(
         usage = RunUsage()
         try:
             output, pages = await answer(q, usage)
-            row = Row(id=q.id, answer=output, requests=usage.requests, pages=pages)
+            row = Row(
+                id=q.id,
+                answer=output,
+                requests=usage.requests,
+                pages=pages,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+            )
         except Exception as exc:  # one failed question must not end the run
             if _rate_limited(exc):
                 print(f"{name} {q.id}: rate limited, stopping; rerun to resume", flush=True)
                 return
             row = Row(
-                id=q.id, answer=None, error=repr(exc)[:500], requests=usage.requests, pages=[]
+                id=q.id,
+                answer=None,
+                error=repr(exc)[:500],
+                requests=usage.requests,
+                pages=[],
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
             )
         with path.open("a", encoding="utf-8") as f:
             f.write(row.model_dump_json() + "\n")
         print(
-            f"{name} {q.id}: {'error' if row.error else 'ok'}, {row.requests} requests", flush=True
+            f"{name} {q.id}: {'error' if row.error else 'ok'}, {row.requests} requests, "
+            f"{row.input_tokens + row.output_tokens} tokens",
+            flush=True,
         )
 
 
@@ -302,8 +320,9 @@ def score(index_dir: Path, split: str = "dev") -> str:
             "",
             heading,
             "",
-            f"| System | {' | '.join(names)} | Unsupported claims | Calls per question |",
-            "|---" * (len(names) + 3) + "|",
+            f"| System | {' | '.join(names)} | Unsupported claims | Calls per question "
+            "| Tokens per question |",
+            "|---" * (len(names) + 4) + "|",
         ]
         for system, rows in results.items():
             run = [q for q in qs if q.id in rows]
@@ -326,6 +345,8 @@ def score(index_dir: Path, split: str = "dev") -> str:
             cells.append(f"{unsupported}/{checkable}" if checkable else "-")
             calls = sum(rows[q.id].requests for q in run) / len(run) if run else None
             cells.append(f"{calls:.1f}" if calls is not None else "-")
+            tokens = [rows[q.id].input_tokens + rows[q.id].output_tokens for q in run]
+            cells.append(f"{sum(tokens) / len(tokens):,.0f}" if any(tokens) else "-")
             out.append("| " + " | ".join(cells) + " |")
         return out
 

@@ -69,6 +69,7 @@ async def test_run_system_resumes_and_records_failures(
     async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
         calls.append(q.id)
         usage.requests += 2
+        usage.input_tokens += 300
         if q.id == "b":
             raise RuntimeError("rate limited")
         return Answer(answer="No.", claims=[claim(40, "mA")]), [("esp32", 52)]
@@ -80,10 +81,10 @@ async def test_run_system_resumes_and_records_failures(
         Row.model_validate_json(x) for x in Path("results/dev/A.jsonl").read_text().splitlines()
     ]
     assert calls == ["a", "b", "c"]
-    assert [(r.id, r.requests, r.error is None) for r in rows] == [
-        ("a", 2, True),
-        ("b", 2, False),
-        ("c", 2, True),
+    assert [(r.id, r.requests, r.input_tokens, r.error is None) for r in rows] == [
+        ("a", 2, 300, True),
+        ("b", 2, 300, False),
+        ("c", 2, 300, True),
     ]
 
 
