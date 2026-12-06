@@ -28,6 +28,9 @@ SPLITS = ("dev", "test")  # dev for tuning; test is held out, its hash in eval/t
 TOLERANCE = 0.02  # relative; datasheet values are exact, this only absorbs float noise
 RECALL_AT = 5
 B_PAGES = 3  # page images in system B's single answer pass
+# A question C has not answered within this many tokens counts as wrong: on the free tier one
+# wandering run would otherwise spend an hour of the daily quota.
+C_TOKENS = 24_000
 PINOUT = "B, C: Pinout hybrid"  # the retriever systems B and C use
 
 ABSTAIN_RULES = """\
@@ -297,7 +300,7 @@ def system_c(
             first_message(q.question, deps),
             deps=deps,
             usage=usage,
-            usage_limits=UsageLimits(request_limit=max_requests),
+            usage_limits=UsageLimits(request_limit=max_requests, total_tokens_limit=C_TOKENS),
         )
         return result.output, list(deps.read)
 
