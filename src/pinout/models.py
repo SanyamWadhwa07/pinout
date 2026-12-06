@@ -38,15 +38,19 @@ def _model(spec: str, keys: dict[str, str]) -> Model:
     return GoogleModel(name, provider=GoogleProvider(api_key=key))
 
 
-def is_empty(response: ModelResponse) -> bool:
-    """gpt-oss on Groq sometimes ends a turn with reasoning only: no text and no tool call."""
+def is_failed(response: ModelResponse) -> bool:
+    """gpt-oss on Groq sometimes ends a turn with reasoning only, or writes a tool call Groq
+    cannot parse as text and marks the turn finish_reason="error". Every later request whose
+    history holds such a turn comes back empty, so it must not enter the history or the cache."""
+    if response.finish_reason == "error":
+        return True
     return not any(isinstance(part, TextPart | ToolCallPart) for part in response.parts)
 
 
-class RetryEmpty(WrapperModel):
-    """Send the same request once more after an empty turn before falling back.
+class RetryFailed(WrapperModel):
+    """Send the same request once more after a failed turn before falling back.
 
-    An empty turn is a sampling accident, so a second try usually answers; without it a chain
+    A failed turn is a sampling accident, so a second try usually answers; without it a chain
     of one model, as `pinout eval run C` uses, fails the question outright.
     """
 
@@ -57,13 +61,13 @@ class RetryEmpty(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         response = await super().request(messages, model_settings, model_request_parameters)
-        if is_empty(response):
+        if is_failed(response):
             response = await super().request(messages, model_settings, model_request_parameters)
         return response
 
 
 def chain(specs: tuple[str, ...], cache: Path, keys: dict[str, str]) -> Model:
-    """Try each model in order on API errors (rate limits included) or an empty turn.
+    """Try each model in order on API errors (rate limits included) or a failed turn.
 
     `keys` maps "google" and "groq" to API keys; models of a provider without a key are left
     out. The cache sits outside the chain, so a rerun replays whichever model answered.
@@ -71,5 +75,5 @@ def chain(specs: tuple[str, ...], cache: Path, keys: dict[str, str]) -> Model:
     usable = [s for s in specs if keys.get(s.split(":", 1)[0])]
     if not usable:
         raise ValueError(f"No API key for any of {', '.join(specs)}")
-    models = [RetryEmpty(_model(s, keys)) for s in usable]
-    return CachedModel(FallbackModel(*models, fallback_on=[ModelAPIError, is_empty]), cache)
+    models = [RetryFailed(_model(s, keys)) for s in usable]
+    return CachedModel(FallbackModel(*models, fallback_on=[ModelAPIError, is_failed]), cache)

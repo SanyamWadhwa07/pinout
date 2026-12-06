@@ -12,9 +12,9 @@ from pinout.models import (
     PLANNER,
     QWEN_SETTINGS,
     VISION,
-    RetryEmpty,
+    RetryFailed,
     chain,
-    is_empty,
+    is_failed,
 )
 
 
@@ -28,14 +28,16 @@ def answers(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
 
 async def test_an_empty_turn_falls_back_to_the_next_model() -> None:
     model = FallbackModel(
-        FunctionModel(reasoning_only), FunctionModel(answers), fallback_on=[is_empty]
+        FunctionModel(reasoning_only), FunctionModel(answers), fallback_on=[is_failed]
     )
     assert (await Agent(model).run("Can a pin drive 1.2 A?")).output == "No."
 
 
-def test_is_empty() -> None:
-    assert is_empty(ModelResponse(parts=[ThinkingPart("...")]))
-    assert not is_empty(ModelResponse(parts=[TextPart("No.")]))
+def test_is_failed() -> None:
+    assert is_failed(ModelResponse(parts=[ThinkingPart("...")]))
+    assert not is_failed(ModelResponse(parts=[TextPart("No.")]))
+    malformed = TextPart('{"name": "1", "arguments": The pin sinks 600 mA.')
+    assert is_failed(ModelResponse(parts=[malformed], finish_reason="error"))
 
 
 def test_chain_leaves_out_providers_without_a_key(tmp_path: Path) -> None:
@@ -50,7 +52,7 @@ def test_a_groq_key_alone_reads_pages_with_qwen_and_retries_rate_limits(tmp_path
     assert model.model_name == "fallback:qwen/qwen3.8-27b"
     assert isinstance(model, CachedModel) and isinstance(model.wrapped, FallbackModel)
     qwen = model.wrapped.models[0]
-    assert isinstance(qwen, RetryEmpty)
+    assert isinstance(qwen, RetryFailed)
     assert qwen.wrapped.settings == {"max_retries": GROQ_RETRIES} | QWEN_SETTINGS
 
 
@@ -61,5 +63,5 @@ async def test_an_empty_turn_is_tried_once_more_on_the_same_model() -> None:
         return next(turns)(messages, info)
 
     assert (
-        await Agent(RetryEmpty(FunctionModel(model))).run("Can a pin drive 1.2 A?")
+        await Agent(RetryFailed(FunctionModel(model))).run("Can a pin drive 1.2 A?")
     ).output == "No."
