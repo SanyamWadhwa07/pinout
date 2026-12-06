@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from dotenv import load_dotenv
 from pydantic_ai.exceptions import UsageLimitExceeded
 
-from pinout.ingest import ingest, page_image
+from pinout.ingest import ingest, page_image, page_texts
 from pinout.schema import Answer
 
 if TYPE_CHECKING:
@@ -229,21 +229,38 @@ def evaluate(
     questions = ev.load_questions(split)[:limit]
     if subset:
         questions = ev.stratified_subset(questions, subset)
+    # Only the first planner, for C's planner and every text-only system alike: a fallback
+    # would switch models mid-run when the first hits its daily cap. The cap stops the run.
+    text_model = chain(PLANNER[:1], cache, keys) if keys else None
+    if system in ("D", "closed", "oracle"):
+        assert text_model is not None
+        if system == "D":
+            answer = ev.system_d(split, text_model)
+        elif system == "closed":
+            answer = ev.closed_book(text_model)
+        else:
+            texts = {
+                (sheet["id"], page): text
+                for sheet in _datasheets()
+                for page, text in enumerate(page_texts(index_dir / sheet["id"]), start=1)
+            }
+            answer = ev.oracle(texts, text_model)
+        asyncio.run(ev.run_system(system, questions, answer, split))
+        return
     library = _library(tuple(s["id"] for s in _datasheets()))
     if step == "retrieval":
         ev.retrieval(questions, library, TextIndex(library.texts), split)
     elif system == "A":
-        answer = ev.system_a(TextIndex(library.texts), chain(VISION, cache, keys))
+        assert text_model is not None
+        answer = ev.system_a(TextIndex(library.texts), text_model)
         asyncio.run(ev.run_system("A", questions, answer, split))
     elif system == "B":
         answer = ev.system_b(library, index_dir, chain(VISION, cache, keys))
         asyncio.run(ev.run_system("B", questions, answer, split))
     else:
-        # Only the first planner: a fallback would switch C to another model mid-run when the
-        # first hits its daily cap. Hitting the cap stops the run instead.
-        planner = chain(PLANNER[:1], cache, keys)
+        assert text_model is not None
         reader = chain(VISION, cache, keys)
-        answer = ev.system_c(library, index_dir, planner, reader, MAX_REQUESTS)
+        answer = ev.system_c(library, index_dir, text_model, reader, MAX_REQUESTS)
         asyncio.run(ev.run_system("C", questions, answer, split))
 
 
@@ -291,7 +308,7 @@ def main() -> None:
     web_parser.add_argument("--port", type=int, default=8000)
     eval_parser = commands.add_parser("eval", help="DatasheetQA: retrieval, run a system, score")
     eval_parser.add_argument("step", choices=["retrieval", "run", "score", "relabel"])
-    eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C"])
+    eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C", "D", "closed", "oracle"])
     eval_parser.add_argument(
         "--split", choices=["dev", "test"], default="dev", help="dev for tuning, test held out"
     )
@@ -310,7 +327,7 @@ def main() -> None:
         web(args.port)
     elif args.command == "eval":
         if args.step == "run" and not args.system:
-            parser.error("eval run needs a system: A, B or C")
+            parser.error("eval run needs a system: A, B, C, D, closed or oracle")
         evaluate(args.step, args.system, args.split, args.limit, args.subset)
     else:
         ask(args.question)

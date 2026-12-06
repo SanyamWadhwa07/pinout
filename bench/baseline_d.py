@@ -13,7 +13,9 @@ which returns the same ranking.
 Docling's parse of each datasheet is cached under $PINOUT_HOME/bench/docling, so only the
 first run is slow. Writes results/<split>/retrieval-d.jsonl: per question, the pages of D's top 5
 chunks in rank order. A chunk can span pages, so that list can be longer than 5; this is
-the hit@5 rule of datasheet-rag's own evaluation.
+the hit@5 rule of datasheet-rag's own evaluation. Also writes results/<split>/context-d.jsonl,
+the text of those 5 chunks for every question, unanswerable ones included, which
+`pinout eval run D` answers from.
 """
 
 import json
@@ -40,6 +42,7 @@ DATASHEETS = Path("src/pinout/datasheets.toml")
 SPLIT = sys.argv[1] if len(sys.argv) > 1 else "dev"
 QUESTIONS = Path(f"eval/{SPLIT}.jsonl")
 OUT = Path(f"results/{SPLIT}/retrieval-d.jsonl")
+CONTEXT = Path(f"results/{SPLIT}/context-d.jsonl")
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 RRF_K, CANDIDATES, K = 60, 50, 5
@@ -99,24 +102,30 @@ def main() -> None:
     vectors = model.encode(
         [c.embed_text() for c in chunks], batch_size=64, normalize_embeddings=True
     )
-    rows, covered = [], []
+    rows, contexts, covered = [], [], []
     for line in QUESTIONS.read_text(encoding="utf-8").splitlines():
         q = json.loads(line)
-        if q.get("unanswerable"):
-            continue
         query = model.encode(QUERY_PREFIX + q["question"], normalize_embeddings=True)
         dense = list(np.argsort(-(vectors @ query), kind="stable")[:CANDIDATES])
         sparse = list(
             np.argsort(-bm25.get_scores(tokenize(q["question"])), kind="stable")[:CANDIDATES]
         )
+        top = [chunks[i] for i in fuse(dense, sparse)[:K]]
+        texts = [{"doc": c.doc_id, "pages": c.pages, "text": c.embed_text()} for c in top]
+        contexts.append({"id": q["id"], "chunks": texts})
+        if q.get("unanswerable"):
+            continue
         pages: list[tuple[str, int]] = []
-        for i in fuse(dense, sparse)[:K]:
-            for page in chunks[i].pages:
-                if (chunks[i].doc_id, page) not in pages:
-                    pages.append((chunks[i].doc_id, page))
+        for c in top:
+            for page in c.pages:
+                if (c.doc_id, page) not in pages:
+                    pages.append((c.doc_id, page))
         covered.append(len(pages))
         rows.append({"id": q["id"], "rankings": {NAME: pages}})
     OUT.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    CONTEXT.write_text(
+        "".join(json.dumps(c, ensure_ascii=False) + "\n" for c in contexts), encoding="utf-8"
+    )
     print(f"{OUT}: {len(rows)} questions, top 5 chunks cover {np.mean(covered):.1f} pages")
 
 

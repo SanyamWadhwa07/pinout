@@ -16,8 +16,9 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage
 
 from pinout.gate import Page, numbers_on, readable
-from pinout.ingest import page_image, page_texts
+from pinout.ingest import Word, page_image, page_texts, page_words
 from pinout.schema import Answer, Claim
+from pinout.verify import printed_column
 
 if TYPE_CHECKING:
     from pinout.search import Library
@@ -29,11 +30,30 @@ RECALL_AT = 5
 B_PAGES = 3  # page images in system B's single answer pass
 PINOUT = "B, C: Pinout hybrid"  # the retriever systems B and C use
 
-ANSWER_INSTRUCTIONS = """\
-Answer the question from the datasheet pages given, in one or two sentences. Cite every
-datasheet value you rely on as a claim, with the number exactly as printed and the doc and
-page it is printed on.
+ABSTAIN_RULES = """\
+A question about a limit (maximum, minimum, guaranteed, rated) needs a min or max value. If
+the datasheet prints only a typical value, set abstain to typical_only and cite that value. If
+the part is not one of these datasheets, set abstain to not_in_corpus; if its datasheet does not
+state the value, not_printed. Do not guess.
 """
+ANSWER_INSTRUCTIONS = (
+    """\
+Answer the question from the datasheet pages given, in one or two sentences. Cite every
+datasheet value you rely on as a claim: the number exactly as printed, its unit, the doc and
+page it is printed on, the line it is in, and its column (min, typ or max) if it sits in one.
+"""
+    + ABSTAIN_RULES
+)
+DOCS = "esp32, drv8833, a4988, bme280, ina219, irlz44n, lm358, ne555, p2n2222a, sn74hc595, uln2003a"
+CLOSED_INSTRUCTIONS = (
+    f"""\
+Answer the question from what you know of the part's datasheet, in one or two sentences. The
+datasheets are {DOCS}. Cite every datasheet value you rely on as a claim: the number as the
+datasheet prints it, its unit, the doc id, your best guess at its page, and its column (min, typ
+or max) if it sits in one.
+"""
+    + ABSTAIN_RULES
+)
 
 _ureg = pint.UnitRegistry()
 
@@ -124,8 +144,8 @@ def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[
     return [q for q in questions if q.id in chosen]
 
 
-def answer_agent(model: Model) -> Agent[None, Answer]:
-    return Agent(model, output_type=Answer, instructions=ANSWER_INSTRUCTIONS)
+def answer_agent(model: Model, instructions: str = ANSWER_INSTRUCTIONS) -> Agent[None, Answer]:
+    return Agent(model, output_type=Answer, instructions=instructions)
 
 
 async def run_system(
@@ -217,6 +237,53 @@ def system_b(
     return answer
 
 
+def system_d(split: str, model: Model) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    """Baseline D: one answer pass over the 5 chunks datasheet-rag retrieved, which
+    bench/baseline_d.py writes to results/<split>/context-d.jsonl."""
+    agent = answer_agent(model)
+    path = results_dir(split) / "context-d.jsonl"
+    contexts = {row["id"]: row["chunks"] for row in map(json.loads, _lines(path))}
+    if not contexts:
+        raise SystemExit(f"{path} is missing; run bench/baseline_d.py {split} first.")
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        chunks = contexts[q.id]
+        excerpts = "\n\n".join(
+            f"[{c['doc']} page {', '.join(map(str, c['pages']))}]\n{c['text']}" for c in chunks
+        )
+        result = await agent.run(f"{q.question}\n\n{excerpts}", usage=usage)
+        return result.output, [(c["doc"], p) for c in chunks for p in c["pages"]]
+
+    return answer
+
+
+def closed_book(model: Model) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    """The planner model with no datasheet in front of it: what it knows from training."""
+    agent = answer_agent(model, CLOSED_INSTRUCTIONS)
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        result = await agent.run(q.question, usage=usage)
+        return result.output, []
+
+    return answer
+
+
+def oracle(
+    texts: dict[Page, str], model: Model
+) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
+    """A ceiling for one answer pass: the full text of every gold page (for a typical_only
+    question, every page printing the typical value; for other unanswerable ones, none)."""
+    agent = answer_agent(model)
+
+    async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
+        pages = list(dict.fromkeys((g.doc, p) for g in q.answers + q.evidence for p in g.pages))
+        excerpts = "\n\n".join(f"[{doc} page {page}]\n{texts[(doc, page)]}" for doc, page in pages)
+        result = await agent.run(f"{q.question}\n\n{excerpts}", usage=usage)
+        return result.output, pages
+
+    return answer
+
+
 def system_c(
     library: Library, index_dir: Path, planner: Model, reader: Model, max_requests: int
 ) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
@@ -288,6 +355,42 @@ def correct(q: Question, answer: Answer | None) -> bool:
     )
 
 
+def right(q: Question, answer: Answer | None) -> bool:
+    """An answerable question needs every gold value and no abstention; an unanswerable one
+    needs an abstention, for any of the three reasons."""
+    if answer is None:
+        return False
+    if q.unanswerable:
+        return answer.abstain is not None
+    return answer.abstain is None and correct(q, answer)
+
+
+def typical_as_limit(q: Question, answer: Answer | None) -> bool:
+    """The trap typical_only questions set: citing the typical value as if it were a limit."""
+    return (
+        q.unanswerable == "typical_only"
+        and answer is not None
+        and answer.abstain is None
+        and any(matches(e, c) for e in q.evidence for c in answer.claims)
+    )
+
+
+def columns_named(
+    q: Question, answer: Answer | None, words: Callable[[Page], list[Word]]
+) -> tuple[int, int]:
+    """Of the claims that give a gold value on a gold page printing it under a min, typ or max
+    heading: how many name that column, and how many there are."""
+    named = total = 0
+    for gold in q.answers:
+        for claim in answer.claims if answer else []:
+            if claim.doc == gold.doc and claim.page in gold.pages and matches(gold, claim):
+                printed = printed_column(claim, words((claim.doc, claim.page)))
+                if printed:
+                    total += 1
+                    named += claim.column == printed
+    return named, total
+
+
 def recall(q: Question, pages: list[Page]) -> float:
     """Share of the gold answers with at least one of their pages among `pages`."""
     found = [any((g.doc, p) in pages for p in g.pages) for g in q.answers]
@@ -357,10 +460,11 @@ def score(index_dir: Path, split: str = "dev") -> str:
     results = {
         path.stem: {r.id: r for r in map(Row.model_validate_json, _lines(path))}
         for path in sorted(results_dir(split).glob("*.jsonl"))
-        if not path.stem.startswith("retrieval")
+        if not path.stem.startswith(("retrieval", "context"))
     }
     lines = [f"DatasheetQA {split}: {len(questions)} answerable questions; counts in brackets."]
     if results:
+        lines += answer_report(load_questions(split), results, index_dir)
         heading = "Answers correct, out of the questions each system has run:"
         lines += answer_table(heading, questions)
         common = set.intersection(*(set(rows) for rows in results.values()))
@@ -405,6 +509,61 @@ def score(index_dir: Path, split: str = "dev") -> str:
                     diff, low, high = bootstrap([ours[i] for i in ids], [values[i] for i in ids])
                     lines.append(f"| {name} | {diff:+.2f} | [{low:+.2f}, {high:+.2f}] |")
     return "\n".join(lines) + "\n"
+
+
+def answer_report(
+    questions: list[Question], results: dict[str, dict[str, Row]], index_dir: Path
+) -> list[str]:
+    """Each system's share of questions answered right, with a 95% bootstrap interval, and its
+    difference from baseline D paired over the questions both ran."""
+    answerable = [q for q in questions if not q.unanswerable]
+    unanswerable = [q for q in questions if q.unanswerable]
+    typical = [q for q in unanswerable if q.unanswerable == "typical_only"]
+
+    def words(page: Page) -> list[Word]:
+        return page_words(index_dir / page[0], page[1])
+
+    out = [
+        "",
+        "Answers right: every gold value cited on an answerable question, an abstention on an",
+        "unanswerable one. Intervals are 95% bootstrap over questions; the difference from D is",
+        "paired over the questions both systems ran.",
+        "",
+        f"| System | Answerable ({len(answerable)}) | Unanswerable ({len(unanswerable)}) "
+        f"| All | 95% CI | Minus D | 95% CI | Typical cited as a limit ({len(typical)}) "
+        "| Column named | Tokens per question |",
+        "|---" * 10 + "|",
+    ]
+    base = results.get("D", {})
+    for system, rows in results.items():
+        run = [q for q in questions if q.id in rows]
+        if not run:
+            continue
+        scores = {q.id: float(right(q, rows[q.id].answer)) for q in run}
+        cells = [system]
+        for part in (answerable, unanswerable):
+            done = [scores[q.id] for q in part if q.id in scores]
+            cells.append(f"{sum(done):.0f}/{len(done)}" if done else "-")
+        mean, low, high = bootstrap(list(scores.values()))
+        cells.append(f"{mean:.2f}")
+        cells.append(f"[{low:.2f}, {high:.2f}]")
+        both = [q for q in run if q.id in base]
+        if system != "D" and both:
+            baseline = [float(right(q, base[q.id].answer)) for q in both]
+            diff, low, high = bootstrap([scores[q.id] for q in both], baseline)
+            cells += [f"{diff:+.2f} (n={len(both)})", f"[{low:+.2f}, {high:+.2f}]"]
+        else:
+            cells += ["-", "-"]
+        trapped = [q for q in typical if q.id in rows]
+        fell = sum(typical_as_limit(q, rows[q.id].answer) for q in trapped)
+        cells.append(f"{fell}/{len(trapped)}" if trapped else "-")
+        named = [columns_named(q, rows[q.id].answer, words) for q in run if not q.unanswerable]
+        total = sum(t for _, t in named)
+        cells.append(f"{sum(n for n, _ in named)}/{total}" if total else "-")
+        tokens = [rows[q.id].input_tokens + rows[q.id].output_tokens for q in run]
+        cells.append(f"{sum(tokens) / len(tokens):,.0f}" if any(tokens) else "-")
+        out.append("| " + " | ".join(cells) + " |")
+    return out
 
 
 def bootstrap(

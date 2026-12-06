@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai.exceptions import ModelRateLimitError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from pinout.evaluate import (
@@ -10,14 +12,21 @@ from pinout.evaluate import (
     Gold,
     Question,
     Row,
+    answer_report,
     bootstrap,
+    closed_book,
+    columns_named,
     correct,
     matches,
+    oracle,
     recall,
     relabel_sheet,
+    right,
     run_system,
     score,
     stratified_subset,
+    system_d,
+    typical_as_limit,
 )
 from pinout.gate import Page
 from pinout.schema import Answer, Claim
@@ -226,3 +235,84 @@ def test_relabel_sheet_takes_every_question_of_a_small_split() -> None:
 def test_an_unanswerable_question_is_never_correct() -> None:
     q = Question(id="u1", type="table", question="?", answers=[], unanswerable="not_printed")
     assert not correct(q, Answer(answer="It is 5 V.", claims=[claim(5, "V")]))
+
+
+TYPICAL = Question(
+    id="u01",
+    type="table",
+    question="What is the guaranteed minimum pulse width?",
+    answers=[],
+    unanswerable="typical_only",
+    evidence=[Gold(value=1, unit="µs", doc="a4988", pages=[6])],
+)
+
+
+def test_an_unanswerable_question_is_right_only_when_the_answer_abstains() -> None:
+    cited = Answer(answer="1 µs.", claims=[claim(1, "µs", "a4988", 6)])
+    abstained = cited.model_copy(update={"abstain": "typical_only"})
+    assert right(TYPICAL, abstained) and not right(TYPICAL, cited)
+    assert typical_as_limit(TYPICAL, cited) and not typical_as_limit(TYPICAL, abstained)
+
+
+def test_an_answerable_question_is_wrong_when_the_answer_abstains() -> None:
+    q = Question(id="b01", type="table", question="?", answers=[ESP32])
+    answer = Answer(answer="40 mA.", claims=[claim(40, "mA")])
+    assert right(q, answer)
+    assert not right(q, answer.model_copy(update={"abstain": "not_printed"}))
+
+
+def test_columns_named_checks_claims_against_the_page_heading() -> None:
+    from test_layout import TABLE
+
+    q = Question(id="b01", type="table", question="?", answers=[ESP32])
+    typ = Claim(value=40, unit="mA", doc="esp32", page=52, quote="IOH source", column="typ")
+    maximum = typ.model_copy(update={"column": "max"})
+    assert columns_named(q, Answer(answer=".", claims=[typ]), lambda page: TABLE) == (1, 1)
+    assert columns_named(q, Answer(answer=".", claims=[maximum]), lambda page: TABLE) == (0, 1)
+
+
+def test_answer_report_pairs_each_system_with_d(tmp_path: Path) -> None:
+    q = Question(id="b01", type="table", question="?", answers=[ESP32])
+    good = Answer(answer="40 mA.", claims=[claim(40, "mA")])
+    bad = Answer(answer="12 mA.", claims=[claim(12, "mA")])
+    results = {
+        "C": {"b01": Row(id="b01", answer=good, requests=2, pages=[], input_tokens=900)},
+        "D": {"b01": Row(id="b01", answer=bad, requests=1, pages=[])},
+        "closed": {"u01": Row(id="u01", answer=good, requests=1, pages=[])},
+    }
+    report = "\n".join(answer_report([q, TYPICAL], results, tmp_path))
+    assert (
+        "| C | 1/1 | - | 1.00 | [1.00, 1.00] | +1.00 (n=1) | [+1.00, +1.00] | - | - | 900 |"
+        in report
+    )
+    assert "| D | 0/1 | - | 0.00 | [0.00, 0.00] | - | - | - | - | - |" in report
+    assert "| closed | - | 0/1 | 0.00 |" in report
+
+
+async def test_d_closed_book_and_oracle_answer_from_what_each_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("results/dev").mkdir(parents=True)
+    chunk = {"doc": "esp32", "pages": [52, 53], "text": "IOH 40 mA"}
+    Path("results/dev/context-d.jsonl").write_text(json.dumps({"id": "b01", "chunks": [chunk]}))
+    prompts: list[str] = []
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompts.append(str(messages[-1].parts[-1].content))
+        args = {"answer": "40 mA.", "claims": [claim(40, "mA").model_dump()]}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+    q = Question(id="b01", type="table", question="Max GPIO current?", answers=[ESP32])
+    texts = {("esp32", 52): "Table 5-3 IOH 40 mA"}
+    _, d_pages = await system_d("dev", FunctionModel(model))(q, RunUsage())
+    _, closed_pages = await closed_book(FunctionModel(model))(q, RunUsage())
+    _, oracle_pages = await oracle(texts, FunctionModel(model))(q, RunUsage())
+
+    assert prompts == [
+        "Max GPIO current?\n\n[esp32 page 52, 53]\nIOH 40 mA",
+        "Max GPIO current?",
+        "Max GPIO current?\n\n[esp32 page 52]\nTable 5-3 IOH 40 mA",
+    ]
+    assert d_pages == [("esp32", 52), ("esp32", 53)]
+    assert closed_pages == [] and oracle_pages == [("esp32", 52)]

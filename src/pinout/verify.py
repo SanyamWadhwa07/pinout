@@ -53,6 +53,16 @@ def check(claim: Claim, words: list[Word], units: bool = True) -> list[str]:
     return issues
 
 
+def printed_column(claim: Claim, words: list[Word]) -> str:
+    """The column the claim's value is printed under on its page, in the row it quotes."""
+    found = locate(words, claim.value, claim.quote)
+    if found is None:
+        return ""
+    page = lines(words)
+    at = next(i for i, line in enumerate(page) if found[0] in line)
+    return column(page, at, found[0])
+
+
 def unit_printed(unit: str, near: list[list[Word]]) -> bool:
     """True when `unit` is printed in `near`, alone or fused to a number or a suffix such as
     the dc in mAdc. Spellings of micro, ohm and degree are folded together."""
