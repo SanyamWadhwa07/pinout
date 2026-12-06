@@ -129,3 +129,17 @@ def test_search_results_mark_pages_with_rows_as_read_and_go_in_the_first_message
     assert "[esp32 page 5]\nIOH source current 40[typ] mA" in message
     assert "[irlz44n page 1] no text layer" in message
     assert deps.read == {("esp32", 5): set()}
+
+
+async def test_an_answer_given_to_a_tool_named_result_is_taken(deps: Deps) -> None:
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert {t.name for t in info.output_tools} == {"final_result", "result"}
+        calls = [p for m in messages if isinstance(m, ModelResponse) for p in m.parts]
+        if not calls:
+            return ModelResponse(
+                parts=[ToolCallPart("read_page", {"doc": "esp32", "page": 5, "question": "IOH"})]
+            )
+        return ModelResponse(parts=[ToolCallPart("result", FINAL)])
+
+    result = await build_agent(FunctionModel(model)).run("Can a pin drive 1.2 A?", deps=deps)
+    assert result.output.claims[0].value == 40

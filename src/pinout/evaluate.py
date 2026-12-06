@@ -17,7 +17,7 @@ from pydantic_ai.usage import RunUsage
 
 from pinout.gate import Page, numbers_on, readable
 from pinout.ingest import Word, page_image, page_texts, page_words
-from pinout.schema import Answer, Claim
+from pinout.schema import ANSWER_OUTPUT, Answer, Claim
 from pinout.verify import printed_column
 
 if TYPE_CHECKING:
@@ -145,7 +145,7 @@ def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[
 
 
 def answer_agent(model: Model, instructions: str = ANSWER_INSTRUCTIONS) -> Agent[None, Answer]:
-    return Agent(model, output_type=Answer, instructions=instructions)
+    return Agent(model, output_type=ANSWER_OUTPUT, instructions=instructions)
 
 
 async def run_system(

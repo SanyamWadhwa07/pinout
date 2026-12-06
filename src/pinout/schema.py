@@ -3,6 +3,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from pydantic_ai import ToolOutput
 
 Column = Literal["min", "typ", "max", ""]
 # Why the datasheets cannot answer: the part is not among them, they never state the value, or
@@ -53,3 +54,12 @@ class Answer(BaseModel):
     abstain: Abstain | None = Field(
         default=None, description="Set only when the datasheets do not answer the question"
     )
+
+
+# gpt-oss on Groq sometimes calls the answer tool `result` instead of `final_result`. Groq then
+# rejects every later request whose history holds that call, so the run cannot recover; taking
+# the answer under either name avoids the bad call.
+ANSWER_OUTPUT: list[ToolOutput[Answer]] = [
+    ToolOutput(Answer, name="final_result"),
+    ToolOutput(Answer, name="result"),
+]

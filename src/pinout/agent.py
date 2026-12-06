@@ -14,7 +14,7 @@ from pydantic_ai.models import Model
 from pinout.compute import compute as unit_compute
 from pinout.gate import Page, problems
 from pinout.ingest import Word, page_image, page_words
-from pinout.schema import Answer, Reading
+from pinout.schema import ANSWER_OUTPUT, Answer, Reading
 from pinout.verify import check
 
 if TYPE_CHECKING:
@@ -62,10 +62,10 @@ def build_reader(model: Model) -> Agent[None, Reading]:
 
 
 def build_agent(model: Model) -> Agent[Deps, Answer]:
-    agent = Agent(
+    agent: Agent[Deps, Answer] = Agent(
         model,
         deps_type=Deps,
-        output_type=Answer,
+        output_type=ANSWER_OUTPUT,
         instructions=INSTRUCTIONS,
         retries={"tools": 2, "output": 3},
     )
