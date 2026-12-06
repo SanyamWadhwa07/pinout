@@ -9,7 +9,9 @@ from pydantic_ai.exceptions import UsageLimitExceeded
 from pinout.cli import main
 
 
-@pytest.mark.parametrize("command", [[], ["ask"], ["mcp"], ["web"], ["eval", "score"]])
+@pytest.mark.parametrize(
+    "command", [[], ["ask"], ["check"], ["verify"], ["mcp"], ["web"], ["eval", "score"]]
+)
 def test_every_command_parses(command: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.argv", ["pinout", *command, "--help"])
     with pytest.raises(SystemExit) as exit_:
@@ -118,4 +120,59 @@ def test_eval_outside_a_checkout_says_so(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.argv", ["pinout", "eval", "score"])
     with pytest.raises(SystemExit, match="clone of the repository"):
+        main()
+
+
+def test_verify_checks_a_value_on_the_page_it_cites(
+    write_pdf: WritePdf,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from pinout.ingest import ingest
+
+    monkeypatch.setenv("PINOUT_HOME", str(tmp_path))
+    write_pdf(tmp_path / "s.pdf", ["IOH source current 40 mA"])
+    ingest(tmp_path / "s.pdf", tmp_path / "index" / "sensor")
+
+    monkeypatch.setattr("sys.argv", ["pinout", "verify", "sensor", "1", "40", "mA"])
+    main()
+    assert "ok: sensor page 1 prints 40 mA" in capsys.readouterr().out
+    assert (tmp_path / "crops" / "sensor-p1-40.png").exists()
+
+    for args in (["41", "mA"], ["40", "A"]):
+        monkeypatch.setattr("sys.argv", ["pinout", "verify", "sensor", "1", *args])
+        with pytest.raises(SystemExit) as exit_:
+            main()
+        assert exit_.value.code == 1
+    assert "does not print A with 40" in capsys.readouterr().out
+
+
+def test_check_lists_each_part_s_cited_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pinout.schema import Answer, Claim
+
+    asked: list[str] = []
+
+    def ask(question: str) -> Answer:
+        asked.append(question)
+        claim = Claim(value=1.5, unit="A", doc="drv8833", page=1, quote="1.5-A", column="max")
+        return Answer(answer="The DRV8833 gives 1.5 A.", claims=[claim])
+
+    monkeypatch.setenv("PINOUT_HOME", str(tmp_path))
+    for doc in ("drv8833", "a4988"):
+        (tmp_path / "index" / doc).mkdir(parents=True)
+        (tmp_path / "index" / doc / "visual.pt").write_bytes(b"")
+    monkeypatch.setattr("pinout.cli.ask", ask)
+    monkeypatch.setattr("sys.argv", ["pinout", "check", "drv8833", "a4988", "output current"])
+    main()
+
+    assert "datasheet drv8833" in asked[0] and "datasheet a4988" in asked[0]
+    out = capsys.readouterr().out
+    assert "drv8833      1.5 A (max), p.1" in out
+    assert "a4988        not found" in out
+
+    monkeypatch.setattr("sys.argv", ["pinout", "check", "drv8833", "l298n", "output current"])
+    with pytest.raises(SystemExit, match="'l298n' is not indexed"):
         main()

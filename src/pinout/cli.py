@@ -161,7 +161,14 @@ def _keys() -> dict[str, str]:
     return keys
 
 
-def ask(question: str) -> None:
+ABSTAIN_REASONS = {
+    "not_in_corpus": "the part is not in any indexed datasheet.",
+    "not_printed": "its datasheet does not state this value.",
+    "typical_only": "the datasheet prints only a typical value, which is no guaranteed limit.",
+}
+
+
+def ask(question: str) -> Answer:
     from pinout.agent import Deps, build_agent, build_reader, run_events
     from pinout.crop import cited_crop
     from pinout.models import PLANNER, VISION, chain
@@ -192,14 +199,80 @@ def ask(question: str) -> None:
         ) from None
     answer: Answer = result["answer"]
     print(f"\n{answer.answer}\n")
+    if answer.abstain:
+        print(f"  The datasheets do not answer this: {ABSTAIN_REASONS[answer.abstain]}\n")
     crops = _home() / "crops"
     crops.mkdir(parents=True, exist_ok=True)
     for claim in answer.claims:
         crop = crops / f"{claim.doc}-p{claim.page}-{claim.value:g}.png"
         crop.write_bytes(cited_crop(index_dir / claim.doc, claim.page, claim.value, claim.quote))
-        print(f'  {claim.value:g} {claim.unit}  ({claim.doc} p.{claim.page})  "{claim.quote}"')
+        column = f" [{claim.column}]" if claim.column else ""
+        print(
+            f'  {claim.value:g} {claim.unit}{column}  ({claim.doc} p.{claim.page})  "{claim.quote}"'
+        )
         print(f"      {crop.as_posix()}")
     print(f"\n{result['requests']} model requests, pages read: {sorted(deps.read)}")
+    return answer
+
+
+def check(a: str, b: str, spec: str) -> None:
+    """Compare two datasheets' parts on one spec, each value cited to its own datasheet."""
+    indexed = {d.name for d in (_home() / "index").glob("*") if (d / "visual.pt").exists()}
+    for doc in (a, b):
+        if doc not in indexed:
+            raise SystemExit(f"{doc!r} is not indexed; indexed: {', '.join(sorted(indexed))}")
+    answer = ask(
+        f"Compare the {spec} of the part in datasheet {a} and the part in datasheet {b}. "
+        "Cite the value for each from its own datasheet."
+    )
+    print(f"\n{'Datasheet':<12} {spec}")
+    for doc in (a, b):
+        values = [
+            f"{c.value:g} {c.unit}" + (f" ({c.column})" if c.column else "") + f", p.{c.page}"
+            for c in answer.claims
+            if c.doc == doc
+        ]
+        print(f"{doc:<12} {'; '.join(values) or 'not found'}")
+
+
+def verify(doc: str, page: int, value: float, unit: str, column: str, quote: str) -> None:
+    """Check one claim against the page it cites: is the value printed there, under the column
+    and with the unit the claim gives? Exits 1 on a problem; saves the crop either way."""
+    from pinout.crop import cited_crop
+    from pinout.gate import numbers_on, readable
+    from pinout.ingest import page_words
+    from pinout.schema import Claim
+    from pinout.verify import check as check_claim
+    from pinout.verify import printed_column
+
+    doc_dir = _home() / "index" / doc
+    if not (doc_dir / "text.json").exists():
+        raise SystemExit(f"{doc!r} is not indexed; run `pinout index` first.")
+    texts = page_texts(doc_dir)
+    if not 1 <= page <= len(texts):
+        raise SystemExit(f"{doc} has pages 1 to {len(texts)}.")
+    claim = Claim(value=value, unit=unit, doc=doc, page=page, quote=quote, column=column)  # type: ignore[arg-type]
+    words = page_words(doc_dir, page)
+    if not readable(texts[page - 1]):
+        issues = []
+        print(f"{doc} page {page} has no readable text layer; check the crop by eye.")
+    elif abs(value) not in numbers_on(texts[page - 1]):
+        issues = [f"{doc} page {page} does not print {value:g}."]
+    else:
+        issues = check_claim(claim, words)
+    crops = _home() / "crops"
+    crops.mkdir(parents=True, exist_ok=True)
+    crop = crops / f"{doc}-p{page}-{value:g}.png"
+    crop.write_bytes(cited_crop(doc_dir, page, value, quote))
+    for issue in issues:
+        print(f"  ! {issue}")
+    if not issues and readable(texts[page - 1]):
+        under = printed_column(claim, words)
+        print(f"  ok: {doc} page {page} prints {value:g} {unit}".rstrip(), end="")
+        print(f" under {under.title()}" if under else "")
+    print(f"  {crop.as_posix()}")
+    if issues:
+        raise SystemExit(1)
 
 
 def evaluate(
@@ -303,6 +376,19 @@ def main() -> None:
     )
     ask_parser = commands.add_parser("ask", help="answer a question with cited pages")
     ask_parser.add_argument("question")
+    check_parser = commands.add_parser("check", help="compare two parts on one spec, cited")
+    check_parser.add_argument("a", help="a datasheet id, such as drv8833")
+    check_parser.add_argument("b", help="another datasheet id, such as a4988")
+    check_parser.add_argument("spec", help='the spec, such as "maximum output current"')
+    verify_parser = commands.add_parser(
+        "verify", help="check a value, its column and unit against the page it cites"
+    )
+    verify_parser.add_argument("doc", help="datasheet id, such as esp32")
+    verify_parser.add_argument("page", type=int)
+    verify_parser.add_argument("value", type=float, help="the number as printed")
+    verify_parser.add_argument("unit", nargs="?", default="", help="as printed, such as mA")
+    verify_parser.add_argument("--column", choices=["min", "typ", "max"], default="")
+    verify_parser.add_argument("--quote", default="", help="the row the value is in")
     commands.add_parser("mcp", help="serve search_pages and read_page over MCP (stdio)")
     web_parser = commands.add_parser("web", help="a local web app; visitors bring their own key")
     web_parser.add_argument("--port", type=int, default=8000)
@@ -329,5 +415,9 @@ def main() -> None:
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B, C, D, closed or oracle")
         evaluate(args.step, args.system, args.split, args.limit, args.subset)
+    elif args.command == "check":
+        check(args.a, args.b, args.spec)
+    elif args.command == "verify":
+        verify(args.doc, args.page, args.value, args.unit, args.column, args.quote)
     else:
         ask(args.question)
