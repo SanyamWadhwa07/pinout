@@ -1,13 +1,23 @@
 """Typed values that pass between the tools, the agent and the CLI."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+Column = Literal["min", "typ", "max", ""]
+# Why the datasheets cannot answer: the part is not among them, they never state the value, or
+# they print only a typical value where the question needs a guaranteed limit.
+Abstain = Literal["not_in_corpus", "not_printed", "typical_only"]
 
 
 class PageHit(BaseModel):
     doc: str
     page: int = Field(description="1-based page number")
     score: float
-    snippet: str
+    rows: str = Field(
+        description="The page's text lines that match the query, a number under a Min, Typ or "
+        "Max heading tagged as in 40[typ]; empty for a page without a readable text layer"
+    )
 
 
 class Reading(BaseModel):
@@ -30,10 +40,16 @@ class Claim(BaseModel):
     doc: str = Field(description="Datasheet id, as returned by search_pages")
     page: int = Field(description="1-based page number the value is printed on")
     quote: str = Field(description="The row or sentence the value comes from")
+    column: Column = Field(
+        default="", description="min, typ or max if the value is printed under that heading"
+    )
 
 
 class Answer(BaseModel):
     answer: str = Field(description="A direct answer to the question, in one or two sentences")
     claims: list[Claim] = Field(
         description="Every datasheet value the answer relies on, each with its page"
+    )
+    abstain: Abstain | None = Field(
+        default=None, description="Set only when the datasheets do not answer the question"
     )

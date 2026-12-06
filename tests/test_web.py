@@ -62,7 +62,7 @@ def test_ask_streams_each_step_then_the_answer(tmp_path: Path) -> None:
     assert [e["type"] for e in events(response)] == ["step", "rejected", "answer"]
     assert events(response)[-1] == {
         "type": "answer",
-        "answer": {"answer": "No.", "claims": []},
+        "answer": {"answer": "No.", "claims": [], "abstain": None},
         "requests": 3,
     }
     assert asked == [AskRequest(question="Can a pin drive 1.2 A?", gemini_key="g-key")]

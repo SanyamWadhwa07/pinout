@@ -3,7 +3,7 @@ from pathlib import Path
 
 import torch
 
-from pinout.search import Library, best_window, hybrid, rrf
+from pinout.search import Library, hybrid, rrf
 
 
 def test_rrf_rewards_items_both_rankings_agree_on() -> None:
@@ -13,11 +13,6 @@ def test_rrf_rewards_items_both_rankings_agree_on() -> None:
 
 def test_rrf_score_is_reciprocal_rank() -> None:
     assert rrf([[7]], k=60) == {7: 1 / 61}
-
-
-def test_best_window_shows_the_part_of_the_page_that_matches() -> None:
-    text = "Contents " * 50 + "IOH High-level source current 40 mA " + "Revision history " * 50
-    assert "source current 40 mA" in best_window(text, "GPIO source current", size=8)
 
 
 def test_hybrid_lets_bm25_abstain_on_a_page_it_cannot_read() -> None:

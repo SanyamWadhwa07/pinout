@@ -64,7 +64,7 @@ strict = true
 packages = ["pinout"]
 
 [[tool.mypy.overrides]]
-module = ["bm25s", "colpali_engine.*", "pypdfium2"]
+module = ["bm25s", "bm25s.*", "colpali_engine.*", "pypdfium2"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

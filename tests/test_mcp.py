@@ -16,7 +16,7 @@ class FakeLibrary:
     texts: ClassVar = {("esp32", 52): "IOH 40 mA"}
 
     def search(self, query: str) -> list[PageHit]:
-        return [PageHit(doc="esp32", page=52, score=0.03, snippet=f"{query}: IOH 40 mA")]
+        return [PageHit(doc="esp32", page=52, score=0.03, rows=f"{query}: IOH 40[typ] mA")]
 
 
 async def test_search_and_read_page(tmp_path: Path) -> None:
@@ -27,7 +27,7 @@ async def test_search_and_read_page(tmp_path: Path) -> None:
     found = await server.call_tool("search_pages", {"query": "GPIO current"})
     page = await server.call_tool("read_page", {"doc": "esp32", "page": 52})
 
-    assert "IOH 40 mA" in found.model_dump_json()
+    assert "IOH 40[typ] mA" in found.model_dump_json()
     assert [c.type for c in page.content] == ["image"]
     with pytest.raises(ToolError, match="no page 9"):
         await server.call_tool("read_page", {"doc": "esp32", "page": 9})

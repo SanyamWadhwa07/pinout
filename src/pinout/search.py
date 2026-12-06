@@ -9,7 +9,8 @@ import bm25s
 import torch
 
 from pinout.gate import readable
-from pinout.ingest import page_texts
+from pinout.ingest import Word, page_texts, page_words
+from pinout.layout import matching_rows
 from pinout.schema import PageHit
 from pinout.visual import VisualIndex, maxsim
 
@@ -40,19 +41,6 @@ def hybrid(visual: list[int], text: list[int], unreadable: set[int]) -> dict[int
     return fused
 
 
-def best_window(text: str, query: str, size: int = 40) -> str:
-    """The run of `size` words, starting just before a query term, with the most distinct terms.
-
-    Starting near a term rather than anywhere keeps the words after it, where values are printed.
-    """
-    words = text.split()
-    terms = set(_tokens([query])[0])
-    lowered = [w.lower().strip(".,:;()") for w in words]
-    starts = [max(0, i - 3) for i, w in enumerate(lowered) if w in terms] or [0]
-    start = max(starts, key=lambda i: len(terms.intersection(lowered[i : i + size])))
-    return " ".join(words[start : start + size])
-
-
 def _tokens(texts: list[str]) -> list[list[str]]:
     """BM25 tokens, plus the letter and digit runs of each mixed token, so `74HC595` matches
     `SN74HC595` and `BC337` stays apart from `BC338`."""
@@ -72,6 +60,8 @@ class Library:
 
     def __init__(self, index_dir: Path, docs: list[str], visual: VisualIndex) -> None:
         self.visual = visual
+        self.index_dir = index_dir
+        self._words: dict[tuple[str, int], list[Word]] = {}
         self.pages: list[tuple[str, int]] = []
         self.texts: dict[tuple[str, int], str] = {}
         self.embeddings: list[torch.Tensor] = []
@@ -107,6 +97,11 @@ class Library:
         hits = []
         for i in sorted(fused, key=lambda i: -fused[i])[:k]:
             doc, page = self.pages[i]
-            snippet = best_window(self.texts[(doc, page)], query)
-            hits.append(PageHit(doc=doc, page=page, score=round(fused[i], 4), snippet=snippet))
+            rows = "" if i in self.unreadable else matching_rows(self.words(doc, page), query)
+            hits.append(PageHit(doc=doc, page=page, score=round(fused[i], 4), rows=rows))
         return hits
+
+    def words(self, doc: str, page: int) -> list[Word]:
+        if (doc, page) not in self._words:
+            self._words[(doc, page)] = page_words(self.index_dir / doc, page)
+        return self._words[(doc, page)]
