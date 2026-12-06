@@ -1,5 +1,21 @@
 DatasheetQA dev: 42 answerable questions; counts in brackets.
 
+Text model: groq:openai/gpt-oss-20b.
+
+Answers right: every gold value cited on an answerable question, an abstention on an
+unanswerable one. Intervals are 95% bootstrap over questions; the difference from D is
+paired over the questions both systems ran.
+
+| System | Answerable (42) | Unanswerable (0) | All | 95% CI | Minus D | 95% CI | Typical cited as a limit (0) | Column named | Tokens per question |
+|---|---|---|---|---|---|---|---|---|---|
+| C | 4/8 | - | 0.50 | [0.12, 0.88] | - | - | - | 2/2 | 12,754 |
+
+Answers correct, out of the questions each system has run:
+
+| System | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | Unsupported claims | Calls per question | Tokens per question |
+|---|---|---|---|---|---|---|---|---|---|
+| C | 2/3 | 2/4 | 0/1 | - | 0/1 | 4/8 | 0/5 | 5.1 | 12,754 |
+
 Page recall@5, with a 95% bootstrap interval over questions for All:
 
 | Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | All, 95% CI |

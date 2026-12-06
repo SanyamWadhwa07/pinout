@@ -197,18 +197,25 @@ the way the tables are labelled, and on them the image retriever's vote pulls ta
 the fused ranking. The dev tie did not show this. Retrieval was left as it was after this
 result, since changing it would tune on the test split.
 
-**Answer accuracy: in progress.** Every text-only system answers with gpt-oss-120b, the model
-that plans for C, on Groq's free tier: 200,000 tokens in any 24 hours. The runs that score C,
-D, closed-book, an oracle given the gold pages, and A on both splits take about four days of
-that quota and are under way. What is measured so far, on dev:
+**Answer accuracy on dev, partial** (Pinout's agent, C, on the fixed 12-question dev subset;
+`results/dev/`). Every model call here is gpt-oss-20b on Groq's free tier, which allows
+200,000 tokens in any 24 hours; the page reader is qwen3.8-27b. Eight of the 12 questions have
+run:
 
-- v0.1.1's agent, on Groq models alone, failed each of the first 6 of the 12-question dev
-  subset: gpt-oss ended a turn with nothing Groq could return. In its cached demo run, planner
-  calls averaged 3,139 input tokens (n=44) and page reads 3,281 (n=40), 16 requests in all.
-- The current agent, which reads matching table lines instead of page images, answered 5 of
-  the first 8 subset questions, all 5 correctly, with 1,987, 2,252, 2,349, 4,657 and 18,400
-  tokens. The other 3 failed on a tool-name slip by gpt-oss, fixed since; n is too small for an
-  interval.
+| System | Right | 95% CI | Tokens per question | Requests per question |
+|---|---|---|---|---|
+| C, gpt-oss-20b | 4/8 | [0.12, 0.88] | 12,754 | 5.1 |
+
+Of the 4 wrong, 2 ran into the 24,000-token limit a question gets, and on 2 gpt-oss-20b kept
+writing a tool call Groq could not parse, three tries in a row. The 4 right answers took 2,345,
+5,226, 5,240 and 13,261 tokens. With n = 8 the interval is wide; this says the agent works on
+this model, not how well.
+
+**Test answers: pending the quota reset.** The held-out answer table (closed-book, baseline D,
+Pinout and an oracle given the gold pages, all on one model) needs about a million tokens: C
+alone at its measured 12,754 a question is about 800,000 for 63 questions. Every free Groq text
+model allows 200,000 a day, so the table will take several days of quota and is not reported
+yet.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
@@ -252,7 +259,8 @@ that quota and are under way. What is measured so far, on dev:
    that row with four lines above it (usually the column headings) and two below. No model
    is involved.
 7. **Free models with fallback.** `FallbackModel` chains free models and falls back on API
-   errors, rate limits included, and on empty turns. Planner: gpt-oss-120b, then qwen3.8-27b
+   errors, rate limits included, and on failed turns: an empty one, or a tool call Groq could
+   not parse, which is sent again up to three times first. Planner: gpt-oss-120b, then qwen3.8-27b
    (both on Groq), then Gemini 3.5 Flash Lite. Page reader: qwen3.8-27b on Groq, the one free
    Groq model that takes images, then Gemini 3.8 Flash and 3.5 Flash. A Groq key alone or a
    Gemini key alone is enough. Groq calls wait out a rate limit rather than fail over. Every
@@ -263,8 +271,10 @@ that quota and are under way. What is measured so far, on dev:
 - On held-out forum questions Pinout's retrieval trails both BM25 alone and baseline D on
   table pages (see Results); the fix, likely a smaller vote for the image retriever on text
   pages, needs a fresh held-out set to be claimed.
-- The planner still wanders on some questions: one dev question took 8 requests and 18,400
-  tokens. Evaluation stops C at 24,000 tokens a question and counts that as wrong.
+- The planner still wanders on some questions: on gpt-oss-20b, 2 of 8 dev questions ran past
+  24,000 tokens, where evaluation stops C and counts the question wrong.
+- gpt-oss on Groq sometimes writes a tool call Groq cannot parse. Pinout sends the request again
+  up to three times; on 2 of 8 dev questions gpt-oss-20b failed all three.
 - The gate checks the number, its row and its column, not its sign or the answer's prose.
   Units are checked by `pinout verify` but not by the gate: a table can print the unit in a
   cell spanning several rows, away from the value's line.
@@ -302,7 +312,9 @@ make eval                                         # rebuilds both summaries, no 
 `pinout eval score` rebuilds `results/<split>/summary.md` from the raw answers without loading
 a model or calling an API. A run stops at a rate limit its retries cannot wait out, such as a
 daily cap, and resumes at that question when rerun. Any other failure is recorded with its
-error and counts as wrong; delete its line and rerun to retry it.
+error and counts as wrong; delete its line and rerun to retry it. `--model` picks the one text
+model a run uses (gpt-oss-120b by default; dev above used `groq:openai/gpt-oss-20b`), and each
+result line records it.
 
 Checks: `uv run ruff check . && uv run mypy && uv run pytest`.
 
