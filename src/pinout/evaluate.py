@@ -91,6 +91,7 @@ class Row(BaseModel):
     # Planner and reader together, as the provider reported them; a cached call counts as made.
     input_tokens: int = 0
     output_tokens: int = 0
+    model: str = ""  # the text model: C's planner, or the one model of A, D and the rest
 
 
 def load_questions(split: str = "dev") -> list[Question]:
@@ -156,6 +157,7 @@ async def run_system(
     questions: list[Question],
     answer: Callable[[Question, RunUsage], Awaitable[tuple[Answer, list[Page]]]],
     split: str = "dev",
+    model: str = "",
 ) -> None:
     """Append one Row per question to results/<split>/<name>.jsonl, skipping questions done.
 
@@ -179,6 +181,7 @@ async def run_system(
                 pages=pages,
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
+                model=model,
             )
         except Exception as exc:  # one failed question must not end the run
             if _rate_limited(exc):
@@ -192,6 +195,7 @@ async def run_system(
                 pages=[],
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
+                model=model,
             )
         with path.open("a", encoding="utf-8") as f:
             f.write(row.model_dump_json() + "\n")
@@ -467,6 +471,9 @@ def score(index_dir: Path, split: str = "dev") -> str:
     }
     lines = [f"DatasheetQA {split}: {len(questions)} answerable questions; counts in brackets."]
     if results:
+        models = sorted({r.model for rows in results.values() for r in rows.values() if r.model})
+        if models:
+            lines += ["", f"Text model: {', '.join(models)}."]
         lines += answer_report(load_questions(split), results, index_dir)
         heading = "Answers correct, out of the questions each system has run:"
         lines += answer_table(heading, questions)

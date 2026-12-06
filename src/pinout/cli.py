@@ -277,7 +277,12 @@ def verify(doc: str, page: int, value: float, unit: str, column: str, quote: str
 
 
 def evaluate(
-    step: str, system: str | None, split: str, limit: int | None, subset: int | None
+    step: str,
+    system: str | None,
+    split: str,
+    limit: int | None,
+    subset: int | None,
+    model: str | None = None,
 ) -> None:
     from pinout import evaluate as ev
 
@@ -303,9 +308,10 @@ def evaluate(
     questions = ev.load_questions(split)[:limit]
     if subset:
         questions = ev.stratified_subset(questions, subset)
-    # Only the first planner, for C's planner and every text-only system alike: a fallback
-    # would switch models mid-run when the first hits its daily cap. The cap stops the run.
-    text_model = chain(PLANNER[:1], cache, keys) if keys else None
+    # One model, for C's planner and every text-only system alike: a fallback would switch
+    # models mid-run when the first hits its daily cap. The cap stops the run.
+    model = model or PLANNER[0]
+    text_model = chain((model,), cache, keys) if keys else None
     if system in ("D", "closed", "oracle"):
         assert text_model is not None
         if system == "D":
@@ -319,7 +325,7 @@ def evaluate(
                 for page, text in enumerate(page_texts(index_dir / sheet["id"]), start=1)
             }
             answer = ev.oracle(texts, text_model)
-        asyncio.run(ev.run_system(system, questions, answer, split))
+        asyncio.run(ev.run_system(system, questions, answer, split, model))
         return
     library = _library(tuple(s["id"] for s in _datasheets()))
     if step == "retrieval":
@@ -327,7 +333,7 @@ def evaluate(
     elif system == "A":
         assert text_model is not None
         answer = ev.system_a(TextIndex(library.texts), text_model)
-        asyncio.run(ev.run_system("A", questions, answer, split))
+        asyncio.run(ev.run_system("A", questions, answer, split, model))
     elif system == "B":
         answer = ev.system_b(library, index_dir, chain(VISION, cache, keys))
         asyncio.run(ev.run_system("B", questions, answer, split))
@@ -335,7 +341,7 @@ def evaluate(
         assert text_model is not None
         reader = chain(VISION, cache, keys)
         answer = ev.system_c(library, index_dir, text_model, reader, MAX_REQUESTS)
-        asyncio.run(ev.run_system("C", questions, answer, split))
+        asyncio.run(ev.run_system("C", questions, answer, split, model))
 
 
 def mcp() -> None:
@@ -420,6 +426,9 @@ def main() -> None:
     eval_parser.add_argument(
         "--subset", type=int, help="N questions stratified by type, fixed seed (C runs on 12)"
     )
+    eval_parser.add_argument(
+        "--model", help="the text model for every system and C's planner (gpt-oss-120b)"
+    )
     args = parser.parse_args()
     if args.command == "fetch":
         fetch()
@@ -432,7 +441,7 @@ def main() -> None:
     elif args.command == "eval":
         if args.step == "run" and not args.system:
             parser.error("eval run needs a system: A, B, C, D, closed or oracle")
-        evaluate(args.step, args.system, args.split, args.limit, args.subset)
+        evaluate(args.step, args.system, args.split, args.limit, args.subset, args.model)
     elif args.command == "check":
         check(args.a, args.b, args.spec)
     elif args.command == "verify":

@@ -88,13 +88,14 @@ async def test_run_system_resumes_and_records_failures(
             raise RuntimeError("rate limited")
         return Answer(answer="No.", claims=[claim(40, "mA")]), [("esp32", 52)]
 
-    await run_system("A", questions[:2], answer)
-    await run_system("A", questions, answer)
+    await run_system("A", questions[:2], answer, model="groq:m")
+    await run_system("A", questions, answer, model="groq:m")
 
     rows = [
         Row.model_validate_json(x) for x in Path("results/dev/A.jsonl").read_text().splitlines()
     ]
     assert calls == ["a", "b", "c"]
+    assert {r.model for r in rows} == {"groq:m"}
     assert [(r.id, r.requests, r.input_tokens, r.error is None) for r in rows] == [
         ("a", 2, 300, True),
         ("b", 2, 300, False),
@@ -115,7 +116,7 @@ def test_score_rebuilds_the_tables_from_results(
     )
     Path("eval/dev.jsonl").write_text(q.model_dump_json() + "\n")
     answer = Answer(answer="No.", claims=[claim(40, "mA", page=2), claim(12, "mA", page=2)])
-    row = Row(id="b01", answer=answer, requests=5, pages=[("esp32", 2)])
+    row = Row(id="b01", answer=answer, requests=5, pages=[("esp32", 2)], model="groq:m")
     Path("results/dev/C.jsonl").write_text(row.model_dump_json() + "\n")
     rankings = {PINOUT: [["esp32", 1], ["esp32", 2]]}
     Path("results/dev/retrieval.jsonl").write_text(json.dumps({"id": "b01", "rankings": rankings}))
@@ -125,6 +126,7 @@ def test_score_rebuilds_the_tables_from_results(
     report = score(tmp_path / "index")
 
     assert "| C | - | 1/1 | - | - | - | 1/1 | 1/2 | 5.0 |" in report
+    assert "Text model: groq:m." in report
     assert "| Retriever | Text (0) | Table (1) |" in report
     assert f"| {PINOUT} | - | 1.00 | - | - | - | 1.00 | [1.00, 1.00] |" in report
     assert "| D | - | 0.00 | - | - | - | 0.00 | [0.00, 0.00] |" in report
