@@ -147,7 +147,9 @@ Infineon and onsemi ([eval/README.md](eval/README.md)):
   datasheets). Retrieval and the gate were tuned on it, so its numbers are not held out.
 - **test**, held out: 41 answerable questions, each from a linked forum thread, and 22 the
   datasheets cannot answer. Its hash was committed before anything was tuned or scored on it.
-  No system has been scored on it yet.
+  A blind second labelling of 30 of its questions, by a separate model run that never saw the
+  gold, agrees on whether each is answerable (30 of 30), on every answerable value (21 of 21)
+  and on 8 of 9 reasons for unanswerable ones ([eval/README.md](eval/README.md)).
 
 **Page recall@5 on dev**, the share of answers whose page is among the top 5 (no API calls;
 `results/dev/`). With 42 questions, one question moves the All column by 2 points:
@@ -178,10 +180,35 @@ and its chunker vendored unchanged (MIT): Docling with table structure and no OC
 name in front of each chunk, BM25 and bge-small fused by reciprocal rank fusion. Docling's parse
 of the 434 pages took 77 minutes on 4 CPU threads, once, with other jobs sharing the CPU.
 
-**Answer accuracy: not measured yet.** Systems A (text RAG, one answer pass), B (Pinout's
-retrieval, one pass over the top 3 page images) and C (full Pinout) run on Groq's free tier,
-200,000 tokens a day. A answered 4 of the 42 dev questions (3 correct) before those runs were
-stopped to keep the daily quota for the test split.
+**Page recall@5 on test, held out** (41 answerable questions; `results/test/`). Here Pinout
+loses:
+
+| Retriever | Text (4) | Table (36) | Diagram (1) | Two-doc (6) | Unread by pdfium (3) | All (41) | 95% CI |
+|---|---|---|---|---|---|---|---|
+| D: datasheet-rag | 1.00 | **0.79** | 1.00 | **0.58** | **0.83** | **0.82** | 0.71 to 0.91 |
+| A: text RAG | 1.00 | 0.57 | 1.00 | 0.42 | 0.17 | 0.62 | 0.48 to 0.77 |
+| BM25 alone | 1.00 | 0.78 | 1.00 | 0.50 | 0.17 | 0.80 | 0.68 to 0.90 |
+| colSmol alone | 1.00 | 0.38 | 1.00 | 0.08 | 0.67 | 0.45 | 0.30 to 0.60 |
+| B, C: Pinout hybrid | 1.00 | 0.54 | 1.00 | 0.25 | 0.67 | 0.60 | 0.45 to 0.73 |
+
+Paired over the same questions, Pinout minus D is -0.22 (95% CI -0.35 to -0.09) and Pinout
+minus BM25 alone -0.21 (-0.35 to -0.06). The forum questions are worded the way people ask, not
+the way the tables are labelled, and on them the image retriever's vote pulls table pages down
+the fused ranking. The dev tie did not show this. Retrieval was left as it was after this
+result, since changing it would tune on the test split.
+
+**Answer accuracy: in progress.** Every text-only system answers with gpt-oss-120b, the model
+that plans for C, on Groq's free tier: 200,000 tokens in any 24 hours. The runs that score C,
+D, closed-book, an oracle given the gold pages, and A on both splits take about four days of
+that quota and are under way. What is measured so far, on dev:
+
+- v0.1.1's agent, on Groq models alone, failed each of the first 6 of the 12-question dev
+  subset: gpt-oss ended a turn with nothing Groq could return. In its cached demo run, planner
+  calls averaged 3,139 input tokens (n=44) and page reads 3,281 (n=40), 16 requests in all.
+- The current agent, which reads matching table lines instead of page images, answered 5 of
+  the first 8 subset questions, all 5 correctly, with 1,987, 2,252, 2,349, 4,657 and 18,400
+  tokens. The other 3 failed on a tool-name slip by gpt-oss, fixed since; n is too small for an
+  interval.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
@@ -202,18 +229,24 @@ stopped to keep the daily quota for the test split.
    sends different ones; see the model card).
 3. **Hybrid search.** MaxSim over the page vectors and BM25 over the text layer, fused with
    reciprocal rank fusion (k = 60). On a page whose text layer pypdfium2 can't decode, BM25 abstains and
-   the visual vote counts for both. Each hit carries the window of the page that best matches
-   the query, so the agent can tell which hit holds the number.
+   the visual vote counts for both. Each hit carries the four lines of the page that share
+   the most words with the query, with the lines around them, rebuilt from the word boxes; a
+   number under a Min, Typ or Max heading is tagged, as in `40[typ]`. That costs about 150
+   tokens a page where an image costs about 3,300.
 4. **Agent.** Pydantic AI with three typed tools: `search_pages(query)`,
    `read_page(doc, page, question)`, which sends the page image to a vision model and returns
    a `Reading` (value, unit, conditions, table or figure), and `compute(expr)` for unit-safe
-   math with pint.
+   math with pint. The question arrives with its own search results, so the agent often
+   answers on its first turn; it looks at a page image only for a figure, a pinout or a page
+   without a text layer.
 5. **Typed answer and the gate.** The output is an `Answer` with a list of `Claim`s (value,
-   unit, document, page, quote). The output validator raises `ModelRetry` unless every cited
-   page was read in this run and prints the value as a number of its own (the 32 in ESP32
-   does not count), in a row sharing at least two words with the claim's quote. On a page with
-   no readable text layer, the value must be one the vision model read off that page in this
-   run.
+   unit, document, page, quote, column) and, when the datasheets don't answer, an `abstain`
+   reason: `not_in_corpus`, `not_printed` or `typical_only`. The output validator raises
+   `ModelRetry` unless every cited page was read in this run and prints the value as a number
+   of its own (the 32 in ESP32 does not count), in a row sharing at least two words with the
+   claim's quote, under the column the claim names. A typical value cited as a limit is sent
+   back with a pointer to `typical_only`. On a page with no readable text layer, the value must
+   be one the vision model read off that page in this run.
 6. **Cited crops.** For each claim, Pinout finds the value among the page's word boxes,
    picks the occurrence whose row shares the most words with the claim's quote, and crops
    that row with four lines above it (usually the column headings) and two below. No model
@@ -227,12 +260,14 @@ stopped to keep the daily quota for the test split.
 
 ## Limitations
 
-- The planner wanders. The demo question took 3 tool calls in one run and 12 in another, and
-  in review both of two fresh live questions hit the 30-request cap without an answer (since
-  then, asking the reader the same thing about the same page again costs no request).
-- The gate checks the number and its row, not its sign, its unit, or which column (minimum,
-  typical or maximum) it sits in, and not the answer's prose. It also rejects any answer
-  without a claim, so it cannot yet say "the datasheet doesn't state this".
+- On held-out forum questions Pinout's retrieval trails both BM25 alone and baseline D on
+  table pages (see Results); the fix, likely a smaller vote for the image retriever on text
+  pages, needs a fresh held-out set to be claimed.
+- The planner still wanders on some questions: one dev question took 8 requests and 18,400
+  tokens. Evaluation stops C at 24,000 tokens a question and counts that as wrong.
+- The gate checks the number, its row and its column, not its sign or the answer's prose.
+  Units are checked by `pinout verify` but not by the gate: a table can print the unit in a
+  cell spanning several rows, away from the value's line.
 - On a page with no text layer the gate trusts the vision model's reading of that page, which
   is weaker than matching printed text. Such a page, or a rotated one, gets the whole page
   instead of a crop.
@@ -243,8 +278,9 @@ stopped to keep the daily quota for the test split.
   on this machine gets the cached answer, whatever key they give.
 - 512 px is a speed trade: colSmol alone finds the answer page for only 55% of dev questions.
 - The test split's questions all come from forum.arduino.cc and the EEVblog forum; Stack
-  Exchange, esp32.com and Reddit refused automated access. One person set its gold answers;
-  30 of them are in `docs/relabel.md` for a blind second labelling.
+  Exchange, esp32.com and Reddit refused automated access. One person set its gold answers,
+  and the blind second labelling of 30 of them was a model run, not a second person: the two
+  can share blind spots.
 - No ViDoRe score: the smallest English ViDoRe V3 subset is 1,110 pages, about 45 minutes of
   embedding on this CPU, and at 512 px the score would not compare with the published one.
 - No ST datasheets: st.com refuses scripted downloads.
@@ -255,8 +291,9 @@ From a checkout:
 
 ```
 uv run pinout eval retrieval --split dev          # page recall@5 for every retriever, no API calls
-uv run --group bench python bench/baseline_d.py dev   # baseline D's rankings (Docling, slow once)
-uv run pinout eval run A --split test             # one line per question in results/test/A.jsonl
+uv run --group bench python bench/baseline_d.py dev   # baseline D's rankings and chunks (Docling, slow once)
+uv run pinout eval run D --split test             # one line per question in results/test/D.jsonl
+uv run pinout eval run closed --split test        # also: A, B, C and oracle
 uv run pinout eval run C --split dev --subset 12  # the fixed 12-question dev subset
 uv run pinout eval relabel --split test           # docs/relabel.md, 30 questions to label blind
 make eval                                         # rebuilds both summaries, no API calls
