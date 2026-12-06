@@ -1,11 +1,5 @@
 DatasheetQA dev: 42 answerable questions; counts in brackets.
 
-Answers correct, out of the questions each system has run:
-
-| System | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | Unsupported claims | Calls per question |
-|---|---|---|---|---|---|---|---|---|
-| A | 3/4 | - | - | - | - | 3/4 | 2/8 | 1.0 |
-
 Page recall@5, with a 95% bootstrap interval over questions for All:
 
 | Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | No text layer (5) | All (42) | All, 95% CI |
