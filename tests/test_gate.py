@@ -110,3 +110,8 @@ def test_a_value_must_be_in_a_row_that_matches_its_quote() -> None:
     assert problems(quoted, read(("esp32", 5)), ROW_TEXT, words) == []
     [issue] = problems(claim(52, "IOH source current 52 mA"), read(("esp32", 5)), ROW_TEXT, words)
     assert "not in a row that matches your quote" in issue
+
+
+def test_accepts_an_abstention_without_claims() -> None:
+    abstained = Answer(answer="The datasheet does not say.", claims=[], abstain="not_printed")
+    assert problems(abstained, {}, TEXTS) == []

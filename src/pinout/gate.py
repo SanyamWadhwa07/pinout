@@ -57,8 +57,11 @@ def problems(
     `words` gives a page's words with their positions; where it has them, the value must also
     be in a row that matches the claim's quote.
     """
-    if not answer.claims:
-        return ["The answer cites no values. Read the pages that state them and cite each one."]
+    if not answer.claims and not answer.abstain:
+        return [
+            "The answer cites no values. Read the pages that state them and cite each one, or "
+            "set abstain if the datasheets do not answer the question."
+        ]
     issues = []
     for claim in answer.claims:
         page = (claim.doc, claim.page)

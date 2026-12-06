@@ -14,22 +14,27 @@ from pydantic_ai.models import Model
 from pinout.compute import compute as unit_compute
 from pinout.gate import Page, problems
 from pinout.ingest import Word, page_image, page_words
-from pinout.schema import Answer, PageHit, Reading
+from pinout.schema import Answer, Reading
+from pinout.verify import check
 
 if TYPE_CHECKING:
     from pinout.search import Library
 
-INSTRUCTIONS = """\
-You answer questions about electronic parts using only their datasheets.
-1. Call search_pages to find the pages that state each value you need.
-2. Call read_page on the search hit whose snippet best matches, before you cite it. If the
-   reading is not found, try the next hit or a new search.
-3. Use compute for any arithmetic or comparison between quantities; never do it in your head.
-4. If the answer is no and another loaded datasheet describes a part that would work, say so,
-   and read and cite the rating that shows it fits.
-5. Answer directly. Cite every datasheet value you rely on as a claim, with the number exactly
-   as printed on that page (e.g. 40 with unit mA, not 0.04 A). Numbers given in the question are
-   not claims.
+INSTRUCTIONS = """You answer questions about electronic parts using only their datasheets.
+The question comes with search results: for each page, its text lines that match, a number
+under a Min, Typ or Max heading tagged as in 40[typ].
+1. If those lines show the values you need, answer. If not, call search_pages with other words,
+   or read_page to look at a page image: a figure, a pinout, or a page with no lines.
+2. Use compute for any arithmetic or comparison between quantities; never do it in your head.
+3. If the answer is no and another loaded datasheet describes a part that would work, say so,
+   and cite the rating that shows it fits.
+4. Cite every datasheet value you rely on as a claim: the number exactly as printed on that
+   page (40 with unit mA, not 0.04 A), the line it is in as the quote, and its column. Numbers
+   given in the question are not claims.
+5. A question about a limit (maximum, minimum, guaranteed, rated) needs a min or max value. If
+   the datasheet prints only a typical value, set abstain to typical_only and cite that value.
+   If no loaded datasheet covers the part, set abstain to not_in_corpus; if the datasheet never
+   states the value, not_printed. Do not guess.
 """
 
 READER_INSTRUCTIONS = """\
@@ -66,13 +71,14 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
     )
 
     @agent.tool
-    def search_pages(ctx: RunContext[Deps], query: str) -> list[PageHit]:
-        """Find the datasheet pages most likely to answer `query`, best first."""
-        return ctx.deps.library.search(query)
+    def search_pages(ctx: RunContext[Deps], query: str) -> str:
+        """Find the datasheet pages most likely to answer `query`, best first, each with its
+        text lines that match."""
+        return found(ctx.deps, query)
 
     @agent.tool
     async def read_page(ctx: RunContext[Deps], doc: str, page: int, question: str) -> Reading:
-        """Read one page image and return the value that answers `question`."""
+        """Look at one page image and return the value that answers `question`."""
         if (doc, page) not in ctx.deps.library.texts:
             raise ModelRetry(f"There is no page {page} in {doc!r}; use ids from search_pages.")
         if (doc, page, question) in ctx.deps.readings:
@@ -101,12 +107,32 @@ def build_agent(model: Model) -> Agent[Deps, Answer]:
             return page_words(ctx.deps.index_dir / page[0], page[1])
 
         issues = problems(answer, ctx.deps.read, ctx.deps.library.texts, words)
+        if not issues:
+            issues = [i for c in answer.claims for i in check(c, words((c.doc, c.page)), False)]
         if issues:
             ctx.deps.rejected.append("\n".join(issues))
             raise ModelRetry("\n".join(issues))
         return answer
 
     return agent
+
+
+def found(deps: Deps, query: str) -> str:
+    """Search results as text. A hit's lines count as reading its page: the gate checks a
+    claim on it against the same text layer."""
+    out = []
+    for hit in deps.library.search(query):
+        if hit.rows:
+            deps.read.setdefault((hit.doc, hit.page), set())
+            out.append(f"[{hit.doc} page {hit.page}]\n{hit.rows}")
+        else:
+            out.append(f"[{hit.doc} page {hit.page}] no text layer; read_page shows the image")
+    return "\n\n".join(out)
+
+
+def first_message(question: str, deps: Deps) -> str:
+    """The question with its own search results, which saves the planner one round trip."""
+    return f"{question}\n\nsearch_pages({question!r}):\n\n{found(deps, question)}"
 
 
 async def run_events(
@@ -120,7 +146,7 @@ async def run_events(
     """
     limits = UsageLimits(request_limit=max_requests)
     reported = 0
-    async with agent.iter(question, deps=deps, usage_limits=limits) as run:
+    async with agent.iter(first_message(question, deps), deps=deps, usage_limits=limits) as run:
         async for node in run:
             for reason in deps.rejected[reported:]:
                 yield {"type": "rejected", "text": reason}

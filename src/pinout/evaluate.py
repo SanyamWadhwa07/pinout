@@ -220,14 +220,14 @@ def system_b(
 def system_c(
     library: Library, index_dir: Path, planner: Model, reader: Model, max_requests: int
 ) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
-    from pinout.agent import Deps, build_agent, build_reader
+    from pinout.agent import Deps, build_agent, build_reader, first_message
 
     agent, reader_agent = build_agent(planner), build_reader(reader)
 
     async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
         deps = Deps(library=library, index_dir=index_dir, reader=reader_agent)
         result = await agent.run(
-            q.question,
+            first_message(q.question, deps),
             deps=deps,
             usage=usage,
             usage_limits=UsageLimits(request_limit=max_requests),

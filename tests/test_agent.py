@@ -11,8 +11,8 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from pinout.agent import Deps, build_agent, build_reader, run_events
-from pinout.schema import Answer, Claim
+from pinout.agent import Deps, build_agent, build_reader, first_message, run_events
+from pinout.schema import Answer, Claim, PageHit
 
 TEXTS = {("esp32", 5): "IOH High-level source current VDD = 3.3 V 40 mA"}
 CLAIM = Claim(value=40, unit="mA", doc="esp32", page=5, quote="IOH ... 40 mA")
@@ -110,3 +110,22 @@ async def test_reading_the_same_page_for_the_same_question_again_costs_no_reques
 
     assert result.output.claims[0].value == 40
     assert len(reader_calls) == 1
+
+
+def test_search_results_mark_pages_with_rows_as_read_and_go_in_the_first_message(
+    deps: Deps,
+) -> None:
+    class Hits(FakeLibrary):
+        def search(self, query: str) -> list[PageHit]:
+            return [
+                PageHit(doc="esp32", page=5, score=0.03, rows="IOH source current 40[typ] mA"),
+                PageHit(doc="irlz44n", page=1, score=0.02, rows=""),
+            ]
+
+    deps.library = Hits()  # type: ignore[assignment]
+    message = first_message("How much current can a GPIO source?", deps)
+
+    assert message.startswith("How much current can a GPIO source?")
+    assert "[esp32 page 5]\nIOH source current 40[typ] mA" in message
+    assert "[irlz44n page 1] no text layer" in message
+    assert deps.read == {("esp32", 5): set()}
