@@ -56,8 +56,8 @@ def test_a_groq_key_alone_reads_pages_with_qwen_and_retries_rate_limits(tmp_path
     assert qwen.wrapped.settings == {"max_retries": GROQ_RETRIES} | QWEN_SETTINGS
 
 
-async def test_an_empty_turn_is_tried_once_more_on_the_same_model() -> None:
-    turns = iter([reasoning_only, answers])
+async def test_a_failed_turn_is_tried_again_on_the_same_model() -> None:
+    turns = iter([reasoning_only, reasoning_only, answers])
 
     def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return next(turns)(messages, info)

@@ -25,6 +25,8 @@ GROQ_RETRIES = 6
 # qwen3.8-27b is also capped at 1000 output tokens a minute, and Groq refuses a request whose
 # max_tokens could exceed that. Reading a value off a page needs no reasoning, so it is off.
 QWEN_SETTINGS: ModelSettings = {"max_tokens": 800, "thinking": False}
+# gpt-oss-20b fails a turn often enough that two failures in a row are routine.
+TRIES = 3
 
 
 def _model(spec: str, keys: dict[str, str]) -> Model:
@@ -48,10 +50,11 @@ def is_failed(response: ModelResponse) -> bool:
 
 
 class RetryFailed(WrapperModel):
-    """Send the same request once more after a failed turn before falling back.
+    """Send the same request again after a failed turn, up to TRIES in all, before falling
+    back.
 
-    A failed turn is a sampling accident, so a second try usually answers; without it a chain
-    of one model, as `pinout eval run C` uses, fails the question outright.
+    A failed turn is a sampling accident, so another try usually answers; without it a chain
+    of one model, as `pinout eval run` uses, fails the question outright.
     """
 
     async def request(
@@ -60,9 +63,10 @@ class RetryFailed(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        response = await super().request(messages, model_settings, model_request_parameters)
-        if is_failed(response):
+        for _ in range(TRIES):
             response = await super().request(messages, model_settings, model_request_parameters)
+            if not is_failed(response):
+                break
         return response
 
 
