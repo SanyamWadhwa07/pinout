@@ -40,6 +40,11 @@ def test_matches_converts_units() -> None:
     assert not matches(ESP32, claim(40, "not a unit"))
 
 
+def test_matches_compares_magnitudes_as_printed_with_a_minus_sign() -> None:
+    assert matches(ESP32, claim(-40, "mA"))
+    assert matches(ESP32, claim(-0.04, "A"))
+
+
 def test_a_pin_number_compares_the_value_only() -> None:
     assert matches(PIN, claim(23, "pin"))
     assert not matches(PIN, claim(22, ""))

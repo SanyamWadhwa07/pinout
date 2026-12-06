@@ -25,7 +25,17 @@ limit; that typical value is in `evidence`, and citing it as a limit is wrong).
 
 **Frozen.** `test.sha256` was committed with the split, before any system was tuned or scored
 on it, and a test fails if the file changes. 30 test questions, picked with a fixed seed, are in
-`docs/relabel.md` for a second person to answer blind.
+`docs/relabel.md`.
+
+**Second labelling.** Those 30 were labelled again by a separate language-model run that was
+given only `docs/relabel.md` and the datasheets, and was told not to open this folder or any
+system's output. Its labels are in `docs/relabel-answers.jsonl`. It agrees with the gold on
+whether each question is answerable (30 of 30), on the value for every answerable question
+(21 of 21, one printed as -0.3 V where the gold keeps the magnitude) and on a page that prints
+it (21 of 21), and on the reason for 8 of the 9 unanswerable ones: for u19, about an
+ESP32-WROOM-32 module, it chose `not_in_corpus` where the gold says `not_printed`. A model
+checking a model's labels is weaker evidence than a second person would be, since the two can
+share blind spots.
 
 ## Checks
 

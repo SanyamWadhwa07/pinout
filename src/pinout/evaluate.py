@@ -264,11 +264,15 @@ def retrieval(
 
 
 def matches(gold: Gold, claim: Claim) -> bool:
-    """Same quantity within TOLERANCE. A unitless gold value (a pin number) compares values only."""
+    """Same magnitude within TOLERANCE. A unitless gold value (a pin number) compares values only.
+
+    Signs are dropped as the gate drops them: gold values are magnitudes ("how far below ground
+    may IN+ go": 0.3 V), while the page prints -0.3 V.
+    """
     if not gold.unit:
-        return abs(claim.value - gold.value) <= TOLERANCE * abs(gold.value)
+        return abs(abs(claim.value) - gold.value) <= TOLERANCE * abs(gold.value)
     try:
-        value = _ureg.Quantity(claim.value, claim.unit).to(gold.unit).magnitude
+        value = abs(_ureg.Quantity(claim.value, claim.unit).to(gold.unit).magnitude)
     except (pint.PintError, AttributeError, TypeError, ValueError):
         return False
     return bool(abs(value - gold.value) <= TOLERANCE * abs(gold.value))
