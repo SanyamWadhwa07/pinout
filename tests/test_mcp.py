@@ -9,7 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image
 
 from pinout.mcp import build_server
-from pinout.schema import PageHit
+from pinout.schema import Answer, Claim, PageHit
 
 
 class FakeLibrary:
@@ -47,3 +47,32 @@ async def test_cite_returns_the_rows_that_print_the_value(tmp_path: Path) -> Non
     assert Image.open(io.BytesIO(base64.b64decode(image.data))).height < 800
     with pytest.raises(ToolError, match="no page 9"):
         await server.call_tool("cite", {"doc": "esp32", "page": 9, "value": 40})
+
+
+async def test_answer_runs_the_agent_and_says_when_it_needs_a_key(tmp_path: Path) -> None:
+    async def ask(question: str) -> Answer:
+        claim = Claim(value=40, unit="mA", doc="esp32", page=52, quote="IOH", column="typ")
+        return Answer(answer=f"{question}: 40 mA.", claims=[claim])
+
+    keyed = build_server(FakeLibrary, tmp_path, ask)  # type: ignore[arg-type]
+    result = await keyed.call_tool("answer", {"question": "GPIO current"})
+    assert '"value":40.0' in result.model_dump_json().replace(" ", "")
+
+    keyless = build_server(FakeLibrary, tmp_path)  # type: ignore[arg-type]
+    with pytest.raises(ToolError, match="needs GROQ_API_KEY"):
+        await keyless.call_tool("answer", {"question": "GPIO current"})
+
+
+async def test_verify_checks_the_column_against_the_page(tmp_path: Path) -> None:
+    from test_layout import TABLE
+
+    (tmp_path / "esp32").mkdir()
+    (tmp_path / "esp32" / "words.json").write_text(json.dumps([[]] * 51 + [TABLE]))
+    server = build_server(FakeLibrary, tmp_path)  # type: ignore[arg-type]
+
+    args = {"doc": "esp32", "page": 52, "value": 40, "unit": "mA", "quote": "IOH source"}
+    wrong = await server.call_tool("verify", args | {"column": "max"})
+    right = await server.call_tool("verify", args | {"column": "typ"})
+
+    assert "under Typ, not max" in wrong.model_dump_json()
+    assert "under Typ" not in right.model_dump_json()

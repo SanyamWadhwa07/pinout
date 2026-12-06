@@ -65,9 +65,21 @@ put it elsewhere. If your shell can't find `pinout` after the install, run
 
 ```
 pinout ask "Can I drive a 1.2 A motor straight from an ESP32 GPIO pin?"
+pinout check drv8833 a4988 "maximum output current"   # two parts, one spec, both cited
+pinout verify esp32 52 40 mA --column max   # is 40 mA on page 52, and is it a max?
 pinout web                      # http://127.0.0.1:8000, each visitor brings their own key
 pinout index ~/datasheets       # add your own PDFs
 claude mcp add pinout -- pinout mcp
+```
+
+`pinout verify` checks any claim, one from another tool or your own reading, against the page
+it cites: whether the page prints the value, under which of the Min, Typ and Max headings, and
+with which unit. It saves the crop either way and exits 1 on a problem:
+
+```
+$ pinout verify esp32 52 40 mA --column max --quote "High-level source current"
+  ! esp32 page 52 prints 40 under Typ, not max; set column to typ. A typical value is no limit: if the question needs one, abstain typical_only.
+  ~/.pinout/crops/esp32-p52-40.png
 ```
 
 `pinout ask` prints each step as it happens, including each time the gate sends the answer
@@ -107,8 +119,16 @@ left, and saving every 10 pages so a stopped run resumes. `ask`, `web` and `mcp`
 them alongside the others.
 
 **In a coding agent.** `pinout mcp` serves `search_pages`, `read_page`, which returns the page
-as an image, and `cite`, which returns the crop for a value. The agent reads the page itself, so
-the server needs no API key.
+as an image, `verify`, which checks a value's column and unit against the page, and `cite`,
+which returns the crop for a value. The agent reads the page itself, so those need no API key.
+With `GROQ_API_KEY` set in the server's environment it also serves `answer`, Pinout's own
+gated agent. Without installing anything first:
+
+```
+claude mcp add pinout -- uvx --from git+https://github.com/SanyamWadhwa07/pinout pinout mcp
+```
+
+<!-- mcp-name: io.github.sanyamwadhwa07/pinout -->
 
 **From a checkout**, for development or to rerun the evaluation:
 

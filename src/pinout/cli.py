@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dotenv import load_dotenv
+from pydantic_ai import UsageLimits
 from pydantic_ai.exceptions import UsageLimitExceeded
 
 from pinout.ingest import ingest, page_image, page_texts
@@ -340,7 +341,24 @@ def evaluate(
 def mcp() -> None:
     from pinout.mcp import build_server
 
-    build_server(_library, _home() / "index").run()
+    index_dir, cache = _home() / "index", _home() / "cache.sqlite"
+    keys = {
+        "google": os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "",
+        "groq": os.environ.get("GROQ_API_KEY", ""),
+    }
+
+    async def ask(question: str) -> Answer:
+        from pinout.agent import Deps, build_agent, build_reader, first_message
+        from pinout.models import PLANNER, VISION, chain
+
+        reader = build_reader(chain(VISION, cache, keys))
+        deps = Deps(library=_library(), index_dir=index_dir, reader=reader)
+        agent = build_agent(chain(PLANNER, cache, keys))
+        limits = UsageLimits(request_limit=MAX_REQUESTS)
+        result = await agent.run(first_message(question, deps), deps=deps, usage_limits=limits)
+        return result.output
+
+    build_server(_library, index_dir, ask if any(keys.values()) else None).run()
 
 
 def web(port: int) -> None:
