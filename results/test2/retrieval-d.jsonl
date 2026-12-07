@@ -1,0 +1,40 @@
+{"id": "y01", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["drv8833", 8], ["uln2003a", 14], ["uln2003a", 6], ["drv8833", 12], ["uln2003a", 15]]}}
+{"id": "y02", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["bme280", 14], ["bme280", 35], ["esp32", 61], ["esp32", 37], ["bme280", 32]]}}
+{"id": "y03", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 11], ["esp32", 19], ["ina219", 10], ["ina219", 1], ["ina219", 9]]}}
+{"id": "y04", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["esp32", 51], ["ina219", 6], ["ina219", 5], ["esp32", 52], ["ina219", 13]]}}
+{"id": "y05", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["sn74hc595", 12], ["sn74hc595", 1], ["p2n2222a", 6], ["p2n2222a", 7], ["sn74hc595", 4], ["p2n2222a", 1]]}}
+{"id": "y06", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["lm358", 4], ["esp32", 15], ["esp32", 19], ["esp32", 20], ["lm358", 27]]}}
+{"id": "y07", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["drv8833", 11], ["drv8833", 1], ["drv8833", 14], ["drv8833", 7]]}}
+{"id": "y08", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["drv8833", 13], ["a4988", 9], ["drv8833", 8], ["drv8833", 11]]}}
+{"id": "y09", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["drv8833", 1], ["drv8833", 8], ["drv8833", 12], ["drv8833", 16]]}}
+{"id": "y10", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["bme280", 32], ["bme280", 33], ["bme280", 27], ["bme280", 48], ["bme280", 55], ["bme280", 26]]}}
+{"id": "y11", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 27], ["sn74hc595", 15], ["bme280", 2], ["bme280", 14], ["sn74hc595", 4]]}}
+{"id": "y12", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["bme280", 23], ["bme280", 25], ["bme280", 49], ["bme280", 50], ["bme280", 3]]}}
+{"id": "y13", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 14], ["ina219", 10], ["ina219", 1], ["ina219", 9]]}}
+{"id": "y14", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 11], ["ina219", 1], ["ina219", 10], ["ina219", 5]]}}
+{"id": "y15", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 1], ["ina219", 9], ["ina219", 10], ["ina219", 13]]}}
+{"id": "y16", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["esp32", 17], ["esp32", 19], ["esp32", 14], ["drv8833", 11], ["a4988", 7], ["a4988", 8]]}}
+{"id": "y17", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["sn74hc595", 6], ["sn74hc595", 11], ["sn74hc595", 12]]}}
+{"id": "y18", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["sn74hc595", 15], ["esp32", 19], ["esp32", 16], ["sn74hc595", 1], ["sn74hc595", 19], ["sn74hc595", 20]]}}
+{"id": "y19", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["lm358", 4], ["lm358", 10], ["lm358", 5], ["sn74hc595", 15], ["lm358", 9]]}}
+{"id": "y20", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ina219", 9], ["lm358", 4], ["lm358", 28], ["lm358", 16], ["lm358", 1]]}}
+{"id": "y21", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["lm358", 26], ["lm358", 6], ["lm358", 8], ["lm358", 1]]}}
+{"id": "y22", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ne555", 11], ["ne555", 1], ["esp32", 23], ["esp32", 19]]}}
+{"id": "y23", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ne555", 18], ["ne555", 19], ["ne555", 1], ["ne555", 3], ["ne555", 6], ["ne555", 4]]}}
+{"id": "y24", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["ne555", 14], ["ne555", 1], ["ne555", 10], ["ne555", 7]]}}
+{"id": "y25", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["p2n2222a", 5], ["p2n2222a", 2], ["p2n2222a", 3]]}}
+{"id": "y26", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["p2n2222a", 1], ["p2n2222a", 5], ["p2n2222a", 4], ["p2n2222a", 6], ["p2n2222a", 7]]}}
+{"id": "y27", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["p2n2222a", 5], ["p2n2222a", 4], ["p2n2222a", 6], ["p2n2222a", 2]]}}
+{"id": "y28", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["irlz44n", 5], ["irlz44n", 1], ["irlz44n", 3], ["irlz44n", 8]]}}
+{"id": "y29", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["irlz44n", 1], ["irlz44n", 3], ["irlz44n", 2]]}}
+{"id": "y30", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["irlz44n", 2], ["irlz44n", 4], ["irlz44n", 5], ["irlz44n", 6], ["irlz44n", 1]]}}
+{"id": "y31", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["uln2003a", 14], ["uln2003a", 1], ["uln2003a", 6], ["uln2003a", 15]]}}
+{"id": "y32", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["uln2003a", 4], ["uln2003a", 17], ["uln2003a", 14], ["uln2003a", 6], ["uln2003a", 18]]}}
+{"id": "y33", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["uln2003a", 16], ["uln2003a", 14], ["uln2003a", 15], ["uln2003a", 19], ["uln2003a", 20]]}}
+{"id": "y34", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["a4988", 10], ["a4988", 1], ["a4988", 2], ["a4988", 7]]}}
+{"id": "y35", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["a4988", 10], ["a4988", 1], ["drv8833", 11], ["drv8833", 14], ["a4988", 7]]}}
+{"id": "y36", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["a4988", 10], ["a4988", 9], ["a4988", 1]]}}
+{"id": "y37", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["a4988", 4], ["a4988", 9], ["a4988", 2], ["a4988", 10], ["a4988", 7]]}}
+{"id": "y38", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["esp32", 51], ["esp32", 33], ["esp32", 19], ["esp32", 20], ["esp32", 3], ["esp32", 53]]}}
+{"id": "y39", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["esp32", 19], ["esp32", 20], ["esp32", 15], ["esp32", 61]]}}
+{"id": "y40", "rankings": {"D: datasheet-rag (Docling chunks, BM25 + bge, RRF)": [["esp32", 43], ["esp32", 44], ["esp32", 73], ["esp32", 26], ["esp32", 4]]}}

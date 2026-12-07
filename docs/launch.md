@@ -57,16 +57,16 @@ template asks for the page the right answer is on, and that question goes into t
 
 **Subject:** Pinout: datasheet Q&A that cites the page, and refuses numbers it did not read
 
-Pinout is an open-source assistant for electronics datasheets. It searches page images with a
-late-interaction retriever (colSmol, ColPali family) fused with BM25, reads the chosen page
-with a free vision model, does unit-safe arithmetic with pint, and returns typed claims. A
+Pinout is an open-source assistant for electronics datasheets. It searches pages by
+BM25 and text vectors, and by page image (colSmol, ColPali family) where the text cannot be
+read, looks at figures with a free vision model, does unit-safe arithmetic with pint, and returns typed claims. A
 validator rejects any claim whose page the agent did not read in that run, or whose value that
 page does not print, and sends the agent back to look again. Each accepted value comes with a
 crop of its table rows, found through the PDF's word boxes rather than a model.
 
-It comes with DatasheetQA, 42 hand-checked questions over 11 datasheets, and an evaluation
-against plain text RAG and against the datasheet-rag pipeline, which it ties on page
-retrieval. Everything runs on free tiers
+It comes with DatasheetQA, questions over 11 datasheets with held-out splits, and an evaluation
+against plain text RAG and the datasheet-rag pipeline. On 40 held-out forum questions its page
+recall@5 is 0.70 against datasheet-rag's 0.55 (difference 95% CI 0.00 to 0.30). Everything runs on free tiers
 and a laptop CPU.
 
 https://github.com/SanyamWadhwa07/pinout

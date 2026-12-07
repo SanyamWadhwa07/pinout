@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Ask a datasheet question. Get the number, the page, and the rows it is printed in.</strong><br>
-  An agent that searches datasheet pages as images, reads them with a vision model,<br>
+  An agent that searches datasheet pages, looks at figures with a vision model,<br>
   and refuses to cite a number the page does not print.
 </p>
 
@@ -140,67 +140,60 @@ uv run pinout index
 
 ## Results
 
-**DatasheetQA** has two splits over the same 11 datasheets from Espressif, TI, Allegro, Bosch,
+**DatasheetQA** covers 11 datasheets from Espressif, TI, Allegro, Bosch,
 Infineon and onsemi ([eval/README.md](eval/README.md)):
 
 - **dev**, 42 questions written from the PDFs (13 text, 21 table, 8 diagram; 8 need two
-  datasheets). Retrieval and the gate were tuned on it, so its numbers are not held out.
+  datasheets), and the same 42 reworded. Retrieval and the gate were tuned on it, so its numbers
+  are not held out.
 - **test**, held out: 41 answerable questions, each from a linked forum thread, and 22 the
   datasheets cannot answer. Its hash was committed before anything was tuned or scored on it.
   A blind second labelling of 30 of its questions, by a separate model run that never saw the
   gold, agrees on whether each is answerable (30 of 30), on every answerable value (21 of 21)
   and on 8 of 9 reasons for unanswerable ones ([eval/README.md](eval/README.md)).
+- **test2**, 40 answerable questions from other threads, for judging the changed search.
 
-**Page recall@5 on dev**, the share of answers whose page is among the top 5 (no API calls;
-`results/dev/`). With 42 questions, one question moves the All column by 2 points:
+**Page recall@5**, the share of answers whose page is among the top 5 (no API calls;
+`results/`). Version 0.1.1 ranked pages by page images (colSmol) and BM25. It tied baseline D on
+dev, 0.75 each, then lost to it on test, 0.60 against 0.82, because forum questions are not
+worded the way the tables are labelled, and on them the image vote pulled table pages down. The
+search now ranks by BM25 and text vectors, and page images vote only where the text cannot be
+read.
 
-| Retriever | Text (13) | Table (21) | Diagram (8) | Two-doc (8) | Unread by pdfium (5) | All (42) | 95% CI |
-|---|---|---|---|---|---|---|---|
-| D: [datasheet-rag](https://github.com/vaidehisingh12/datasheet-rag), Docling chunks, BM25 + bge, RRF | 0.88 | **0.76** | 0.50 | **0.69** | **0.70** | 0.75 | 0.63 to 0.86 |
-| A: text RAG, bge-small over 512-token chunks | 0.77 | 0.50 | 1.00 | 0.56 | 0.10 | 0.68 | 0.55 to 0.81 |
-| BM25 alone | 0.88 | 0.64 | 0.75 | 0.38 | 0.30 | 0.74 | 0.62 to 0.86 |
-| colSmol alone | 0.77 | 0.43 | 0.50 | 0.38 | 0.50 | 0.55 | 0.40 to 0.69 |
-| **B, C: Pinout hybrid** | 0.88 | 0.67 | 0.75 | 0.56 | 0.50 | **0.75** | 0.62 to 0.87 |
+That change was tuned on dev and on dev reworded the way people ask. Test had prompted it, so
+test can no longer judge it; **test2** can: 40 questions from other forum threads, written by a
+separate model run that saw neither the search code nor any result, and committed after the new
+search and before anything was scored on it.
 
-Pinout ties baseline D, the strongest open datasheet retriever we know of: 0.75 each, a paired
-difference of +0.00 (95% CI -0.15 to +0.15). D finds more table and two-datasheet pages; Pinout
-finds more diagram pages. D's top 5 chunks cover 4.3 pages on average, so it is not searching a
-larger budget. Pinout's leads over text RAG, +0.07 (-0.10 to +0.25), and over BM25 alone, +0.01
-(-0.14 to +0.15), are within noise on 42 questions; only its lead over colSmol alone, +0.20
-(+0.08 to +0.33), is clear.
+| Retriever | test2, held out (40) | 95% CI | Pinout minus it, test2 | dev (42) | dev reworded (42) | test (41) |
+|---|---|---|---|---|---|---|
+| **Pinout** | **0.70** | 0.56 to 0.82 | | **0.82** | 0.56 | 0.77 (not held out) |
+| BM25 alone | 0.61 | 0.46 to 0.75 | +0.09 (-0.06 to +0.24) | 0.74 | **0.61** | 0.80 |
+| Pinout 0.1.1, colSmol + BM25 | 0.57 | 0.42 to 0.72 | +0.12 (-0.04 to +0.29) | 0.75 | 0.43 | 0.60 |
+| D: [datasheet-rag](https://github.com/vaidehisingh12/datasheet-rag), Docling chunks, BM25 + bge, RRF | 0.55 | 0.40 to 0.70 | +0.15 (+0.00 to +0.30) | 0.75 | 0.49 | **0.82** |
+| colSmol alone | 0.49 | 0.34 to 0.64 | +0.21 (+0.03 to +0.39) | 0.55 | 0.40 | 0.45 |
+| A: text RAG, bge-small over 512-token chunks | 0.45 | 0.30 to 0.60 | +0.25 (+0.11 to +0.40) | 0.68 | 0.44 | 0.62 |
 
-The fifth column is the IRLZ44N, whose text layer pypdfium2 decodes to control characters, so
-Pinout's BM25 skips those pages and only page images find them. Docling's own PDF parser reads
-that text, which is why D scores 0.70 there against Pinout's 0.50. BM25 sees each datasheet's id in front of
-every page, since a spec table rarely names its own part. Routing a query to the datasheet it
-names was tried and dropped: it scored 0.726 against 0.750 without it.
+On test2 Pinout leads D, the strongest open datasheet retriever we know of, by 0.15, with an
+interval that reaches zero; on test it still trails D by 0.05 (-0.15 to +0.05). Its leads over
+BM25 alone and over its own 0.1.1 search are within noise on 40 questions. D's top 5 chunks
+cover 4.6 pages on average on test2, so it is not searching a larger budget. `results/*/summary.md`
+splits every score by question type.
+
+The IRLZ44N is the weak spot: pypdfium2 decodes its text layer to control characters, so only
+the datasheet's name and its page images can find those pages. Docling's parser does read that
+text, and D finds more of them on every split. BM25 sees each datasheet's id in front of every
+page, since a spec table rarely names its own part.
 
 Baseline D is that repository's pipeline, ported in `bench/baseline_d.py` with its settings
 and its chunker vendored unchanged (MIT): Docling with table structure and no OCR, the datasheet
 name in front of each chunk, BM25 and bge-small fused by reciprocal rank fusion. Docling's parse
 of the 434 pages took 77 minutes on 4 CPU threads, once, with other jobs sharing the CPU.
 
-**Page recall@5 on test, held out** (41 answerable questions; `results/test/`). Here Pinout
-loses:
-
-| Retriever | Text (4) | Table (36) | Diagram (1) | Two-doc (6) | Unread by pdfium (3) | All (41) | 95% CI |
-|---|---|---|---|---|---|---|---|
-| D: datasheet-rag | 1.00 | **0.79** | 1.00 | **0.58** | **0.83** | **0.82** | 0.71 to 0.91 |
-| A: text RAG | 1.00 | 0.57 | 1.00 | 0.42 | 0.17 | 0.62 | 0.48 to 0.77 |
-| BM25 alone | 1.00 | 0.78 | 1.00 | 0.50 | 0.17 | 0.80 | 0.68 to 0.90 |
-| colSmol alone | 1.00 | 0.38 | 1.00 | 0.08 | 0.67 | 0.45 | 0.30 to 0.60 |
-| B, C: Pinout hybrid | 1.00 | 0.54 | 1.00 | 0.25 | 0.67 | 0.60 | 0.45 to 0.73 |
-
-Paired over the same questions, Pinout minus D is -0.22 (95% CI -0.35 to -0.09) and Pinout
-minus BM25 alone -0.21 (-0.35 to -0.06). The forum questions are worded the way people ask, not
-the way the tables are labelled, and on them the image retriever's vote pulls table pages down
-the fused ranking. The dev tie did not show this. Retrieval was left as it was after this
-result, since changing it would tune on the test split.
-
 **Answer accuracy on dev, partial** (Pinout's agent, C, on the fixed 12-question dev subset;
 `results/dev/`). The planner is gpt-oss-20b and the page reader qwen3.8-27b, both on Groq's free
 tier, which allows each model 200,000 tokens in any 24 hours. Eight of the 12 questions have
-run:
+run, all on the 0.1.1 search:
 
 | System | Right | 95% CI | Tokens per question | Requests per question |
 |---|---|---|---|---|
@@ -222,8 +215,9 @@ yet.
 
 The handling of rejected replies changed after baseline D had run on the first 38 test
 questions. Seven of those (x16, x20, x22, x25, x27, x35, x38) had failed because Groq rejected
-the reply, so they will run again on the changed code before D is scored. The other 31 answers
-stand. Every other system runs on the changed code only.
+the reply, so each runs once more on the changed code, and what it gives then counts. The other 31 answers
+stand. Every other system runs on the changed code only. C will use the new search, which was
+changed after test's page recall was known, so its test score will not be fully held out.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
@@ -235,16 +229,16 @@ stand. Every other system runs on the changed code only.
 
 ## How it works
 
-<p align="center"><img src="docs/architecture.svg" width="860" alt="Pinout architecture: PDFs are indexed as page images with colSmol and as text with BM25; the agent searches, reads pages with a vision model and computes with pint; an output validator sends it back unless every claim is printed on a page it read."></p>
+<p align="center"><img src="docs/architecture.svg" width="860" alt="Pinout architecture: PDFs are indexed as text with BM25 and bge-small, and as page images with colSmol; the agent searches, reads pages with a vision model and computes with pint; an output validator sends it back unless every claim is printed on a page it read."></p>
 
 1. **Ingest.** pypdfium2 renders each page to PNG at 2x and keeps its text layer and the box
    of every word on it.
 2. **Visual index.** `vidore/colSmol-256M` through colpali-engine embeds each page as 75
    patch vectors, with the prompts the checkpoint was trained with (colpali-engine 0.3.11+
    sends different ones; see the model card).
-3. **Hybrid search.** MaxSim over the page vectors and BM25 over the text layer, fused with
-   reciprocal rank fusion (k = 60). On a page whose text layer pypdfium2 can't decode, BM25 abstains and
-   the visual vote counts for both. Each hit carries the four lines of the page that share
+3. **Hybrid search.** BM25 over the text layer and `bge-small-en-v1.5` over its 512-token
+   chunks, fused with reciprocal rank fusion (k = 60). On a page whose text layer is missing or
+   can't be decoded, MaxSim over the page's colSmol vectors votes in place of bge. Each hit carries the four lines of the page that share
    the most words with the query, with the lines around them, rebuilt from the word boxes; a
    number under a Min, Typ or Max heading is tagged, as in `40[typ]`. That costs about 150
    tokens a page where an image costs about 3,300.
@@ -268,7 +262,7 @@ stand. Every other system runs on the changed code only.
    is involved.
 7. **Free models with fallback.** `FallbackModel` chains free models and falls back on API
    errors, rate limits included, and on failed turns: an empty one, or a tool call Groq could
-   not parse. Such a turn is tried up to three times in all first. Planner: gpt-oss-120b, then qwen3.8-27b
+   not parse. Such a turn is first tried up to three times in all, with a reminder to call a tool. Planner: gpt-oss-120b, then qwen3.8-27b
    (both on Groq), then Gemini 3.5 Flash Lite. Page reader: qwen3.8-27b on Groq, the one free
    Groq model that takes images, then Gemini 3.8 Flash and 3.5 Flash. A Groq key alone or a
    Gemini key alone is enough. Groq calls wait out a rate limit rather than fail over. Every
@@ -276,13 +270,15 @@ stand. Every other system runs on the changed code only.
 
 ## Limitations
 
-- On held-out forum questions Pinout's retrieval trails both BM25 alone and baseline D on
-  table pages (see Results); the fix, likely a smaller vote for the image retriever on text
-  pages, needs a fresh held-out set to be claimed.
+- Page search misses the answer page for 30% of the answers in test2, and its lead there over
+  BM25 alone is within noise.
+- Indexing still embeds every page with colSmol, the slow step, though only pages without
+  readable text use it.
 - The planner still wanders on some questions: on gpt-oss-20b, 2 of 8 dev questions ran past
   24,000 tokens, where evaluation stops C and counts the question wrong.
 - gpt-oss on Groq sometimes writes a tool call Groq cannot parse. Pinout tries a
-  request up to three times in all; on 2 of 8 dev questions gpt-oss-20b failed all three.
+  request up to three times in all, adding a reminder to call a tool; some questions still fail
+  all three on gpt-oss-20b.
 - The gate checks the number, its row and its column, not its sign or the answer's prose.
   Units are checked by `pinout verify` but not by the gate: a table can print the unit in a
   cell spanning several rows, away from the value's line.
