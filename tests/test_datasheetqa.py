@@ -29,13 +29,19 @@ def test_questions_are_well_formed(split: str) -> None:
             assert bool(q.evidence) == (q.unanswerable == "typical_only"), q.id
         else:
             assert q.answers and all(a.pages for a in q.answers), q.id
-        assert q.source or split == "dev", q.id
+        assert q.source or split.startswith("dev"), q.id
 
 
-def test_the_test_split_is_frozen() -> None:
-    """The test split was fixed, and its hash committed, before any tuning on it."""
-    expected = Path("eval/test.sha256").read_text(encoding="utf-8").split()[0]
-    assert hashlib.sha256(Path("eval/test.jsonl").read_bytes()).hexdigest() == expected
+@pytest.mark.parametrize("split", ["test", "test2"])
+def test_held_out_splits_are_frozen(split: str) -> None:
+    """Each was fixed, and its hash committed, before any system was scored on it."""
+    expected = Path(f"eval/{split}.sha256").read_text(encoding="utf-8").split()[0]
+    assert hashlib.sha256(Path(f"eval/{split}.jsonl").read_bytes()).hexdigest() == expected
+
+
+def test_dev_casual_rewords_dev() -> None:
+    dev, casual = QUESTIONS["dev"], QUESTIONS["dev-casual"]
+    assert [(q.id, q.type, q.answers) for q in dev] == [(q.id, q.type, q.answers) for q in casual]
 
 
 @pytest.mark.skipif(not HAVE_PDFS, reason="run `pinout fetch` first")
@@ -51,8 +57,10 @@ def test_every_answer_is_printed_on_every_page_it_cites(split: str) -> None:
                     assert abs(a.value) in numbers_on(text), (q.id, a.doc, page)
 
 
-def test_dev_and_test_share_no_question_or_gold_value() -> None:
-    dev, test = QUESTIONS["dev"], QUESTIONS["test"]
+@pytest.mark.parametrize(("one", "other"), [("dev", "test"), ("dev", "test2"), ("test", "test2")])
+def test_splits_share_no_question_or_gold_value(one: str, other: str) -> None:
+    dev, test = QUESTIONS[one], QUESTIONS[other]
     assert not {q.question for q in dev} & {q.question for q in test}
-    facts = {(a.doc, a.value, tuple(a.pages)) for q in dev for a in q.answers}
-    assert not [q.id for q in test for a in q.answers if (a.doc, a.value, tuple(a.pages)) in facts]
+    facts = [(a.doc, a.value, a.unit, a.pages) for q in dev for a in q.answers]
+    shared = [q.id for q in test for a in q.answers if (a.doc, a.value, a.unit, a.pages) in facts]
+    assert not shared

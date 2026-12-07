@@ -428,7 +428,10 @@ def main() -> None:
     eval_parser.add_argument("step", choices=["retrieval", "run", "score", "relabel"])
     eval_parser.add_argument("system", nargs="?", choices=["A", "B", "C", "D", "closed", "oracle"])
     eval_parser.add_argument(
-        "--split", choices=["dev", "test"], default="dev", help="dev for tuning, test held out"
+        "--split",
+        choices=["dev", "dev-casual", "test", "test2"],
+        default="dev",
+        help="dev for tuning, test held out",
     )
     eval_parser.add_argument("--limit", type=int, help="only the first N questions")
     eval_parser.add_argument(

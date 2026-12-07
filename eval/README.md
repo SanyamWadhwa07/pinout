@@ -9,7 +9,9 @@ URL and SHA-256, and `pinout index` downloads and checks them.
 | Split | Questions | Written from | Used for |
 |---|---|---|---|
 | `dev.jsonl` | 42 answerable | the PDFs, by the author | tuning; a fixed 12-question subset for before-and-after runs |
+| `dev-casual.jsonl` | the same 42, reworded | dev, worded the way people ask on a forum | tuning retrieval |
 | `test.jsonl` | 41 answerable, 22 unanswerable | real forum threads, one per question | held-out scoring only |
+| `test2.jsonl` | 40 answerable | other forum threads, one per question | scoring the retriever changed after `test` was scored |
 
 **Test.** Each question paraphrases one thread on forum.arduino.cc (52) or the EEVblog forum
 (11), linked in `source`. Electronics Stack Exchange, esp32.com and Reddit refused automated
@@ -26,6 +28,15 @@ limit; that typical value is in `evidence`, and citing it as a limit is wrong).
 **Frozen.** `test.sha256` was committed with the split, before any system was tuned or scored
 on it, and a test fails if the file changes. 30 test questions, picked with a fixed seed, are in
 `docs/relabel.md`.
+
+**Test2.** Pinout's page search lost to baseline D on `test`, so it was changed, tuned on `dev`
+and `dev-casual` only. `test` had prompted that change, so it could no longer judge it. A
+separate language-model run wrote `test2` from 40 threads not used in `test` (33 Arduino, 7
+EEVblog), without seeing the search code or any result: 26 table, 12 text and 2 diagram
+questions, 6 of them about two datasheets. It worked from summaries of the threads, and where a
+thread asked for no single value it chose one that fits the situation. Nobody has checked its
+labels independently. The new search was committed before `test2` was, and `test2.sha256`
+before anything was scored on it.
 
 **Second labelling.** Those 30 were labelled again by a separate language-model run that was
 given only `docs/relabel.md` and the datasheets, and was told not to open this folder or any

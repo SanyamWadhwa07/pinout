@@ -24,7 +24,9 @@ if TYPE_CHECKING:
     from pinout.search import Library
     from pinout.textrag import TextIndex
 
-SPLITS = ("dev", "test")  # dev for tuning; test is held out, its hash in eval/test.sha256
+# dev and dev-casual, the same questions reworded, are for tuning. test and test2 are held out,
+# their hashes in eval/*.sha256.
+SPLITS = ("dev", "dev-casual", "test", "test2")
 TOLERANCE = 0.02  # relative; datasheet values are exact, this only absorbs float noise
 RECALL_AT = 5
 B_PAGES = 3  # page images in system B's single answer pass

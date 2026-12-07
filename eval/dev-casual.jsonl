@@ -1,0 +1,42 @@
+{"id": "t01", "type": "text", "question": "how much battery will an esp32 use while its in deep sleep", "answers": [{"value": 10, "unit": "µA", "doc": "esp32", "pages": [5]}]}
+{"id": "t02", "type": "text", "question": "how high a frequency can I go with an LM358B used as a unity gain buffer", "answers": [{"value": 1.2, "unit": "MHz", "doc": "lm358", "pages": [1, 6]}]}
+{"id": "t03", "type": "text", "question": "what sense resistor do I put on my DRV8833 to limit the motor to 1 amp", "answers": [{"value": 0.2, "unit": "Ω", "doc": "drv8833", "pages": [13]}]}
+{"id": "t04", "type": "text", "question": "can I put an INA219 on a 24V battery, whats the highest voltage it can monitor", "answers": [{"value": 26, "unit": "V", "doc": "ina219", "pages": [1]}]}
+{"id": "t05", "type": "text", "question": "will 5V kill my bme280, what can I power the bare chip from", "answers": [{"value": 3.6, "unit": "V", "doc": "bme280", "pages": [3, 8]}]}
+{"id": "t06", "type": "text", "question": "how many amps can an A4988 push into a stepper", "answers": [{"value": 2, "unit": "A", "doc": "a4988", "pages": [1, 2]}]}
+{"id": "t07", "type": "text", "question": "how big a load can one channel of a ULN2003A sink", "answers": [{"value": 500, "unit": "mA", "doc": "uln2003a", "pages": [1, 4]}]}
+{"id": "t08", "type": "text", "question": "how many gpios do I get on an esp32", "answers": [{"value": 34, "unit": "", "doc": "esp32", "pages": [36]}]}
+{"id": "t09", "type": "text", "question": "can I put a BME280 in an oven, how hot can it get and still work", "answers": [{"value": 85, "unit": "°C", "doc": "bme280", "pages": [2, 9]}]}
+{"id": "t10", "type": "text", "question": "how far off can the inputs of an LM358B be at room temperature", "answers": [{"value": 3, "unit": "mV", "doc": "lm358", "pages": [1, 6]}]}
+{"id": "t11", "type": "text", "question": "can I run a DRV8833 off a 12V battery or is that too much", "answers": [{"value": 10.8, "unit": "V", "doc": "drv8833", "pages": [1, 5]}]}
+{"id": "t12", "type": "text", "question": "whats the most I can power a 74HC595 with", "answers": [{"value": 6, "unit": "V", "doc": "sn74hc595", "pages": [1, 4]}]}
+{"id": "b01", "type": "table", "question": "how many mA can I pull from a normal esp32 pin when its high", "answers": [{"value": 40, "unit": "mA", "doc": "esp32", "pages": [52]}]}
+{"id": "b02", "type": "table", "question": "if I light leds on lots of esp32 pins at once whats the total current before I fry it", "answers": [{"value": 1200, "unit": "mA", "doc": "esp32", "pages": [51]}]}
+{"id": "b03", "type": "table", "question": "how much current can a 555 output give before it burns out", "answers": [{"value": 225, "unit": "mA", "doc": "ne555", "pages": [4]}]}
+{"id": "b04", "type": "table", "question": "can a 74hc595 pin light an LED directly, how many mA per pin", "answers": [{"value": 35, "unit": "mA", "doc": "sn74hc595", "pages": [4]}]}
+{"id": "b05", "type": "table", "question": "how fast can the output of an LM358B swing", "answers": [{"value": 0.5, "unit": "V/µs", "doc": "lm358", "pages": [6]}]}
+{"id": "b06", "type": "table", "question": "whats the highest motor power supply I can use with an A4988", "answers": [{"value": 35, "unit": "V", "doc": "a4988", "pages": [2, 4]}]}
+{"id": "b07", "type": "table", "question": "I accidentally powered my INA219 from 9V, is it dead", "answers": [{"value": 6, "unit": "V", "doc": "ina219", "pages": [4]}]}
+{"id": "b08", "type": "table", "question": "whats the biggest drop across the shunt resistor an INA219 can read at the widest gain setting", "answers": [{"value": 320, "unit": "mV", "doc": "ina219", "pages": [5]}]}
+{"id": "b09", "type": "table", "question": "how many amps can a P2N2222A switch", "answers": [{"value": 600, "unit": "mA", "doc": "p2n2222a", "pages": [1]}]}
+{"id": "b10", "type": "table", "question": "can a P2N2222A switch a 48V relay coil or will it break down", "answers": [{"value": 40, "unit": "V", "doc": "p2n2222a", "pages": [1]}]}
+{"id": "b11", "type": "table", "question": "how many amps can an IRLZ44N handle if I drive the gate with 10V", "answers": [{"value": 47, "unit": "A", "doc": "irlz44n", "pages": [1]}]}
+{"id": "b12", "type": "table", "question": "how much resistance does an IRLZ44N have when switched on from a 5V arduino pin", "answers": [{"value": 0.025, "unit": "Ω", "doc": "irlz44n", "pages": [2]}]}
+{"id": "b13", "type": "table", "question": "at what gate voltage does an IRLZ44N start to turn on, worst case", "answers": [{"value": 2.0, "unit": "V", "doc": "irlz44n", "pages": [2]}]}
+{"id": "b14", "type": "table", "question": "how much does a 555 timer itself draw from 15V when its doing nothing", "answers": [{"value": 10, "unit": "mA", "doc": "ne555", "pages": [6]}]}
+{"id": "d01", "type": "diagram", "question": "what cap do I need between CP1 and CP2 on an A4988", "answers": [{"value": 0.1, "unit": "µF", "doc": "a4988", "pages": [1]}]}
+{"id": "d02", "type": "diagram", "question": "how big an electrolytic should I put on the motor supply of a bare A4988", "answers": [{"value": 100, "unit": "µF", "doc": "a4988", "pages": [1]}]}
+{"id": "d03", "type": "diagram", "question": "what cap goes on VREG of an A4988 chip", "answers": [{"value": 0.22, "unit": "µF", "doc": "a4988", "pages": [1]}]}
+{"id": "d04", "type": "diagram", "question": "which leg of a 555 resets it", "answers": [{"value": 4, "unit": "", "doc": "ne555", "pages": [3]}]}
+{"id": "d05", "type": "diagram", "question": "which leg of the 74HC595 do I send the data into", "answers": [{"value": 14, "unit": "", "doc": "sn74hc595", "pages": [3]}]}
+{"id": "d06", "type": "diagram", "question": "which leg of the bare esp32 chip is GPIO0 for boot mode, 6x6 package", "answers": [{"value": 23, "unit": "", "doc": "esp32", "pages": [12]}]}
+{"id": "d07", "type": "diagram", "question": "where is the enable / reset pin CHIP_PU on the bare esp32 chip, 6x6 package", "answers": [{"value": 9, "unit": "", "doc": "esp32", "pages": [12]}]}
+{"id": "d08", "type": "diagram", "question": "which leg of the ULN2003A do I tie to the relay supply for the flyback diodes", "answers": [{"value": 9, "unit": "", "doc": "uln2003a", "pages": [3]}]}
+{"id": "m01", "type": "table", "question": "can I hook a 1.2A motor right to an esp32 pin or do I need a DRV8833", "answers": [{"value": 40, "unit": "mA", "doc": "esp32", "pages": [52]}, {"value": 1.5, "unit": "A", "doc": "drv8833", "pages": [1, 5]}]}
+{"id": "m02", "type": "table", "question": "will an esp32 pin at 3.3V be enough to switch on an IRLZ44N", "answers": [{"value": 2.0, "unit": "V", "doc": "irlz44n", "pages": [2]}, {"value": 2.64, "unit": "V", "doc": "esp32", "pages": [52]}]}
+{"id": "m03", "type": "table", "question": "can I run an LM358B and a 555 both from 3.3V", "answers": [{"value": 3, "unit": "V", "doc": "lm358", "pages": [1, 5]}, {"value": 4.5, "unit": "V", "doc": "ne555", "pages": [3, 4]}]}
+{"id": "m04", "type": "text", "question": "can I use an INA219 to watch the battery feeding a DRV8833 at its max voltage", "answers": [{"value": 26, "unit": "V", "doc": "ina219", "pages": [1]}, {"value": 10.8, "unit": "V", "doc": "drv8833", "pages": [1, 5]}]}
+{"id": "m05", "type": "table", "question": "ULN2003A or 74HC595, which one can take more current on each pin", "answers": [{"value": 500, "unit": "mA", "doc": "uln2003a", "pages": [1, 4]}, {"value": 35, "unit": "mA", "doc": "sn74hc595", "pages": [4]}]}
+{"id": "m06", "type": "table", "question": "I'm out of ULN2003A chips, can a P2N2222A do the job of one channel at full current", "answers": [{"value": 600, "unit": "mA", "doc": "p2n2222a", "pages": [1]}, {"value": 500, "unit": "mA", "doc": "uln2003a", "pages": [1, 4]}]}
+{"id": "m07", "type": "table", "question": "can I power a BME280 from the same 5V as the logic side of an A4988", "answers": [{"value": 3.6, "unit": "V", "doc": "bme280", "pages": [3, 8]}, {"value": 5.5, "unit": "V", "doc": "a4988", "pages": [2, 4]}]}
+{"id": "m08", "type": "table", "question": "is the IRLZ44N ok for switching the most voltage a DRV8833 can run a motor on", "answers": [{"value": 55, "unit": "V", "doc": "irlz44n", "pages": [1, 2]}, {"value": 10.8, "unit": "V", "doc": "drv8833", "pages": [1, 5]}]}
