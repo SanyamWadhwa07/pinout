@@ -188,7 +188,7 @@ def test_score_compares_systems_on_the_questions_they_share(
 
 
 async def test_run_system_stops_at_a_rate_limit_without_recording_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     questions = [Question(id=i, type="text", question="?", answers=[ESP32]) for i in "abc"]
@@ -204,6 +204,7 @@ async def test_run_system_stops_at_a_rate_limit_without_recording_it(
     await run_system("A", questions, answer)
 
     assert calls == ["a", "b"]
+    assert "tokens per day (TPD): Limit 200000" in capsys.readouterr().out
     assert [
         Row.model_validate_json(x).id for x in Path("results/dev/A.jsonl").read_text().splitlines()
     ] == ["a"]

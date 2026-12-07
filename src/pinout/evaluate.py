@@ -185,7 +185,9 @@ async def run_system(
             )
         except Exception as exc:  # one failed question must not end the run
             if _rate_limited(exc):
-                print(f"{name} {q.id}: rate limited, stopping; rerun to resume", flush=True)
+                # The provider's message says which limit, per minute or per day, and for how long.
+                stop = f"{name} {q.id}: rate limited, stopping; rerun to resume"
+                print(f"{stop}: {exc!r}", flush=True)
                 return
             row = Row(
                 id=q.id,
