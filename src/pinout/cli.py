@@ -73,6 +73,7 @@ def index(folder: Path | None) -> None:
     import torch
     from PIL import Image
 
+    from pinout.textrag import TextEmbedder, text_vectors
     from pinout.visual import VisualIndex
 
     sources: dict[str, Callable[[], Path]]  # each PDF is downloaded only when it is needed
@@ -125,6 +126,12 @@ def index(folder: Path | None) -> None:
             print(f"\r{name}: {pages} pages, {seconds / embedded:.2f} s/page" + " " * 20)
             total_pages += embedded
             total_seconds += seconds
+    embedder: TextEmbedder | None = None
+    for name in sources:
+        if not (_home() / "index" / name / "text.pt").exists():
+            print(f"{name}: embedding its text")
+            embedder = embedder or TextEmbedder()
+            text_vectors(_home() / "index" / name, embedder)
     if total_pages:
         print(f"all new: {total_pages} pages, {total_seconds / total_pages:.2f} s/page")
 
@@ -138,6 +145,7 @@ def _doc_id(pdf: Path) -> str:
 def _library(docs: tuple[str, ...] | None = None) -> Library:
     """The given datasheets, or every one indexed: datasheets.toml's and the user's own."""
     from pinout.search import Library
+    from pinout.textrag import TextEmbedder
     from pinout.visual import VisualIndex
 
     index_dir = _home() / "index"
@@ -145,7 +153,7 @@ def _library(docs: tuple[str, ...] | None = None) -> Library:
         docs = tuple(sorted(d.name for d in index_dir.glob("*") if (d / "visual.pt").exists()))
     if not docs:
         raise SystemExit(f"Nothing is indexed in {index_dir} yet; run `pinout index` first.")
-    return Library(index_dir, list(docs), VisualIndex(LONGEST_EDGE))
+    return Library(index_dir, list(docs), VisualIndex(LONGEST_EDGE), TextEmbedder())
 
 
 def _keys() -> dict[str, str]:

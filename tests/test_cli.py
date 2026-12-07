@@ -53,11 +53,17 @@ class FakeVisualIndex:
         return torch.zeros(1, 2)
 
 
+class FakeTextEmbedder:
+    def embed_page(self, text: str) -> torch.Tensor:
+        return torch.ones(1, 2)
+
+
 def test_index_a_folder_of_pdfs_and_resume(
     write_pdf: WritePdf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PINOUT_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("pinout.visual.VisualIndex", FakeVisualIndex)
+    monkeypatch.setattr("pinout.textrag.TextEmbedder", FakeTextEmbedder)
     (tmp_path / "pdfs").mkdir()
     write_pdf(tmp_path / "pdfs" / "My Sensor v2.pdf", ["page one", "page two", "page three"])
     doc_dir = tmp_path / "home" / "index" / "my-sensor-v2"
@@ -72,6 +78,7 @@ def test_index_a_folder_of_pdfs_and_resume(
     assert [float(e.sum()) for e in embeddings] == [2.0, 0.0, 0.0]
     assert not (doc_dir / "visual.partial.pt").exists()
     assert (doc_dir / "words.json").exists()
+    assert len(torch.load(doc_dir / "text.pt")) == 3
 
 
 def test_ask_before_indexing_says_what_to_run(

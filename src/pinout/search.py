@@ -1,4 +1,5 @@
-"""Hybrid page search: colSmol late interaction and BM25, fused by reciprocal rank."""
+"""Hybrid page search: BM25 and bge text vectors, with colSmol for pages whose text cannot be
+read, fused by reciprocal rank."""
 
 import logging
 import re
@@ -12,6 +13,7 @@ from pinout.gate import readable
 from pinout.ingest import Word, page_texts, page_words
 from pinout.layout import matching_rows
 from pinout.schema import PageHit
+from pinout.textrag import TextEmbedder, text_vectors
 from pinout.visual import VisualIndex, maxsim
 
 logging.getLogger("bm25s").setLevel(logging.WARNING)  # bm25s sets its own logger to DEBUG
@@ -25,19 +27,6 @@ def rrf(rankings: Sequence[Sequence[int]], k: int = RRF_K) -> dict[int, float]:
     for ranking in rankings:
         for rank, item in enumerate(ranking, start=1):
             fused[item] = fused.get(item, 0.0) + 1.0 / (k + rank)
-    return fused
-
-
-def hybrid(visual: list[int], text: list[int], unreadable: set[int]) -> dict[int, float]:
-    """RRF of the visual and BM25 rankings, where BM25 abstains on pages it cannot read.
-
-    A page without a readable text layer gets no BM25 vote, so plain RRF ranks it below every
-    page both retrievers can see. On such a page the visual vote counts for both.
-    """
-    fused = rrf([visual, [i for i in text if i not in unreadable]])
-    for rank, i in enumerate(visual, start=1):
-        if i in unreadable:
-            fused[i] = 2.0 / (RRF_K + rank)
     return fused
 
 
@@ -58,16 +47,21 @@ def _runs(word: str) -> list[str]:
 class Library:
     """Every indexed page of the given datasheets, searchable as one corpus."""
 
-    def __init__(self, index_dir: Path, docs: list[str], visual: VisualIndex) -> None:
+    def __init__(
+        self, index_dir: Path, docs: list[str], visual: VisualIndex, embedder: TextEmbedder
+    ) -> None:
         self.visual = visual
+        self.embedder = embedder
         self.index_dir = index_dir
         self._words: dict[tuple[str, int], list[Word]] = {}
         self.pages: list[tuple[str, int]] = []
         self.texts: dict[tuple[str, int], str] = {}
         self.embeddings: list[torch.Tensor] = []
+        self.vectors: list[torch.Tensor] = []
         for doc in docs:
             doc_dir = index_dir / doc
             self.embeddings += torch.load(doc_dir / "visual.pt")
+            self.vectors += text_vectors(doc_dir, embedder)
             for page, text in enumerate(page_texts(doc_dir), start=1):
                 self.pages.append((doc, page))
                 self.texts[(doc, page)] = text
@@ -90,10 +84,24 @@ class Library:
         )
         return [int(i) for i, s in zip(ids[0], scores[0], strict=True) if s > 0]
 
+    def rank_meaning(self, query: str, depth: int = 20) -> list[int]:
+        """Indexes into `pages`, best bge chunk first; pages with no readable text are left out."""
+        vector = self.embedder.embed_query(query)
+        scores = {
+            i: float((chunks @ vector).max())
+            for i, chunks in enumerate(self.vectors)
+            if i not in self.unreadable
+        }
+        return sorted(scores, key=lambda i: -scores[i])[:depth]
+
     def search(self, query: str, k: int = 5, depth: int = 20) -> list[PageHit]:
-        fused = hybrid(
-            self.rank_visual(query, depth), self.rank_text(query, depth), self.unreadable
-        )
+        """Every page can get two votes: BM25's, and bge's or, where its text cannot be read,
+        colSmol's. On readable pages colSmol's vote pulled the right table down the ranking."""
+        fused = rrf([self.rank_text(query, depth), self.rank_meaning(query, depth)])
+        visual = self.rank_visual(query, depth) if self.unreadable else []
+        for rank, i in enumerate(visual, start=1):
+            if i in self.unreadable:
+                fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank)
         hits = []
         for i in sorted(fused, key=lambda i: -fused[i])[:k]:
             doc, page = self.pages[i]
