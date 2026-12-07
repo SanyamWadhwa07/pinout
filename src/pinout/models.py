@@ -1,9 +1,18 @@
 """Free-tier model chains, each behind the SQLite call cache."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
-from pydantic_ai.exceptions import ModelAPIError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
@@ -27,6 +36,9 @@ GROQ_RETRIES = 6
 QWEN_SETTINGS: ModelSettings = {"max_tokens": 800, "thinking": False}
 # gpt-oss-20b fails a turn often enough that two failures in a row are routine.
 TRIES = 3
+# Sent with every try after the first: gpt-oss-20b keeps answering some requests in prose or not
+# at all, which Groq rejects because a tool call is required.
+REMINDER = "Your last reply was rejected: it was not a tool call. Reply only by calling a tool."
 
 
 def _model(spec: str, keys: dict[str, str]) -> Model:
@@ -49,12 +61,44 @@ def is_failed(response: ModelResponse) -> bool:
     return not any(isinstance(part, TextPart | ToolCallPart) for part in response.parts)
 
 
+def recovered(response: ModelResponse, params: ModelRequestParameters) -> ModelResponse:
+    """The answer in a turn Groq rejected only for its wrapping, as a normal output call.
+
+    gpt-oss often writes a complete answer but calls a tool we never declared, such as `json`,
+    or sends it as bare JSON. The agent still validates the answer and the gate still checks it.
+    Any other turn comes back unchanged.
+    """
+    if response.finish_reason != "error" or len(response.parts) != 1 or not params.output_tools:
+        return response
+    part, output = response.parts[0], params.output_tools[0]
+    if isinstance(part, ToolCallPart) and part.tool_name not in params.tool_defs:
+        args = part.args_as_dict()
+    elif isinstance(part, TextPart):
+        try:
+            args = json.loads(part.content)
+        except ValueError:
+            return response
+    else:
+        return response
+    if not isinstance(args, dict) or not args.keys() >= {
+        *output.parameters_json_schema["required"]
+    }:
+        return response
+    return replace(response, parts=[ToolCallPart(output.name, args)], finish_reason="tool_call")
+
+
+def _unparsed(exc: ModelHTTPError) -> bool:
+    """Groq's 400 for a reply it could not parse, which is the model's slip, not the request's."""
+    error = exc.body.get("error") if isinstance(exc.body, dict) else None
+    return isinstance(error, dict) and error.get("code") == "output_parse_failed"
+
+
 class RetryFailed(WrapperModel):
-    """Send the same request again after a failed turn, up to TRIES in all, before falling
+    """Ask again after a failed turn, with REMINDER added, up to TRIES in all, before falling
     back.
 
-    A failed turn is a sampling accident, so another try usually answers; without it a chain
-    of one model, as `pinout eval run` uses, fails the question outright.
+    Without it a chain of one model, as `pinout eval run` uses, fails the question outright.
+    The reminder never enters the agent's history or the cache key.
     """
 
     async def request(
@@ -63,10 +107,22 @@ class RetryFailed(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        for _ in range(TRIES):
-            response = await super().request(messages, model_settings, model_request_parameters)
-            if not is_failed(response):
-                break
+        asked = messages
+        for left in reversed(range(TRIES)):
+            try:
+                response = await super().request(asked, model_settings, model_request_parameters)
+            except ModelHTTPError as exc:
+                if not (left and _unparsed(exc)):
+                    raise
+            else:
+                response = recovered(response, model_request_parameters)
+                if not is_failed(response):
+                    break
+            last = messages[-1]
+            if isinstance(last, ModelRequest):
+                # Added to the last request, not after it, so its instructions still apply.
+                parts = [*last.parts, UserPromptPart(REMINDER)]
+                asked = [*messages[:-1], replace(last, parts=parts)]
         return response
 
 
