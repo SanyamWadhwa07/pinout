@@ -206,18 +206,24 @@ run:
 |---|---|---|---|---|
 | C, gpt-oss-20b | 4/8 | [0.12, 0.88] | 12,754 | 5.1 |
 
-Of the 4 wrong, 2 ran into the 24,000-token limit a question gets, and on 2 gpt-oss-20b kept
-writing a tool call Groq could not parse, three tries in a row. The 4 right answers took 2,345,
+Of the 4 wrong, 2 ran into the 24,000-token limit a question gets, and on 2 (t06, d07) Groq
+rejected gpt-oss-20b's reply three tries in a row. Replaying those two drew four more
+rejections, all for a missing tool call: three replies were empty and one was prose. The 4 right answers took 2,345,
 5,226, 5,240 and 13,261 tokens. Token counts leave out attempts Groq rejected, which report
 none, so the real cost is higher. Two of the right answers (b02, b09) had failed on rejected
-attempts until the retry was fixed, and that fix was made on these same questions. With n = 8 the interval is wide; this says the agent works on
-this model, not how well.
+attempts until the retry was fixed, and that fix was made on these same questions. With n = 8
+the interval is wide; this says the agent works on this model, not how well.
 
-**Test answers: pending the quota reset.** The held-out answer table (closed-book, baseline D,
+**Test answers: in progress.** The held-out answer table (closed-book, baseline D,
 Pinout and an oracle given the gold pages, all on one model) needs at least a million tokens:
 C alone at 12,754 a question is about 800,000 for 63 questions. The Groq models Pinout uses
 allow 200,000 a day each, so the table will take several days of quota and is not reported
 yet.
+
+The handling of rejected replies changed after baseline D had run on the first 38 test
+questions. Seven of those (x16, x20, x22, x25, x27, x35, x38) had failed because Groq rejected
+the reply, so they will run again on the changed code before D is scored. The other 31 answers
+stand. Every other system runs on the changed code only.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
