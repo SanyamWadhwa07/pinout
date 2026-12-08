@@ -213,11 +213,16 @@ C alone at 12,754 a question is about 800,000 for 63 questions. The Groq models 
 allow 200,000 a day each, so the table will take several days of quota and is not reported
 yet.
 
-The handling of rejected replies changed after baseline D had run on the first 38 test
-questions. Seven of those (x16, x20, x22, x25, x27, x35, x38) had failed because Groq rejected
-the reply, so each runs once more on the changed code, and what it gives then counts. The other 31 answers
-stand. Every other system runs on the changed code only. C will use the new search, which was
-changed after test's page recall was known, so its test score will not be fully held out.
+Baseline D started over on 8 December. It had run on 52 of the 63 questions, and on 12 of them
+(7 of the 11 unanswerable ones reached) Groq had rejected gpt-oss-20b's reply on every try. The
+harness was partly to blame: D answered by tool call, and the answer schema mentioned
+`search_pages`, a tool D does not have. On five dev questions given another part's excerpts, one
+try each, tool calls gave no valid reply (three called `search_pages`) and strict JSON gave five,
+all declining to answer. So D, the oracle and closed-book now reply in strict JSON, and all 63 D
+questions run again; the first 52 rows are dropped and were never scored. C needs its tools,
+which Groq does not combine with strict JSON, so it uses JSON only on the last of its three
+tries. C will use the new search, which was changed after test's page recall was known, so its
+test score will not be fully held out.
 
 **Indexing on CPU** (i5-13500H, 8 of 16 threads, float32; embedding time per page):
 
@@ -262,7 +267,9 @@ changed after test's page recall was known, so its test score will not be fully 
    is involved.
 7. **Free models with fallback.** `FallbackModel` chains free models and falls back on API
    errors, rate limits included, and on failed turns: an empty one, or a tool call Groq could
-   not parse. Such a turn is first tried up to three times in all, with a reminder to call a tool. Planner: gpt-oss-120b, then qwen3.8-27b
+   not parse. Such a turn is first tried up to three times in all: the second
+   try adds a reminder to call a tool, and gpt-oss's third drops the tools and asks for the answer
+   as strict JSON. Planner: gpt-oss-120b, then qwen3.8-27b
    (both on Groq), then Gemini 3.5 Flash Lite. Page reader: qwen3.8-27b on Groq, the one free
    Groq model that takes images, then Gemini 3.8 Flash and 3.5 Flash. A Groq key alone or a
    Gemini key alone is enough. Groq calls wait out a rate limit rather than fail over. Every
@@ -277,8 +284,8 @@ changed after test's page recall was known, so its test score will not be fully 
 - The planner still wanders on some questions: on gpt-oss-20b, 2 of 8 dev questions ran past
   24,000 tokens, where evaluation stops C and counts the question wrong.
 - gpt-oss on Groq sometimes writes a tool call Groq cannot parse. Pinout tries a
-  request up to three times in all, adding a reminder to call a tool; some questions still fail
-  all three on gpt-oss-20b.
+  request up to three times in all, and gpt-oss's last try must answer as JSON from what it has
+  found so far, which can be too early.
 - The gate checks the number, its row and its column, not its sign or the answer's prose.
   Units are checked by `pinout verify` but not by the gate: a table can print the unit in a
   cell spanning several rows, away from the value's line.
