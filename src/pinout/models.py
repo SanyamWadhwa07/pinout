@@ -18,6 +18,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.groq import GroqModel
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.output import OutputObjectDefinition
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.groq import GroqProvider
 from pydantic_ai.settings import ModelSettings
@@ -39,6 +40,8 @@ TRIES = 3
 # Sent with every try after the first: gpt-oss-20b keeps answering some requests in prose or not
 # at all, which Groq rejects because a tool call is required.
 REMINDER = "Your last reply was rejected: it was not a tool call. Reply only by calling a tool."
+# Sent with gpt-oss's last try, which leaves the tools out and asks for the answer as JSON.
+LAST_TRY = "Your last replies were rejected. Give your final answer now, as JSON."
 
 
 def _model(spec: str, keys: dict[str, str]) -> Model:
@@ -93,12 +96,27 @@ def _unparsed(exc: ModelHTTPError) -> bool:
     return isinstance(error, dict) and error.get("code") == "output_parse_failed"
 
 
-class RetryFailed(WrapperModel):
-    """Ask again after a failed turn, with REMINDER added, up to TRIES in all, before falling
-    back.
+def _as_json(params: ModelRequestParameters) -> ModelRequestParameters:
+    """The same request with no tools, the answer wanted as strict JSON instead. Groq does not
+    take the two together."""
+    return replace(
+        params,
+        function_tools=[],
+        output_tools=[],
+        output_mode="native",
+        output_object=OutputObjectDefinition(
+            json_schema=params.output_tools[0].parameters_json_schema, name="answer", strict=True
+        ),
+        allow_text_output=True,
+    )
 
-    Without it a chain of one model, as `pinout eval run` uses, fails the question outright.
-    The reminder never enters the agent's history or the cache key.
+
+class RetryFailed(WrapperModel):
+    """Ask again after a failed turn, up to TRIES in all, before falling back.
+
+    A request with tools gets REMINDER on each new try, except that gpt-oss's last try is
+    LAST_TRY. Without the retries a chain of one model, as `pinout eval run` uses, fails the
+    question outright. What they add never enters the agent's history or the cache key.
     """
 
     async def request(
@@ -107,21 +125,27 @@ class RetryFailed(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        asked = messages
+        asked, params = messages, model_request_parameters
         for left in reversed(range(TRIES)):
             try:
-                response = await super().request(asked, model_settings, model_request_parameters)
+                response = await super().request(asked, model_settings, params)
             except ModelHTTPError as exc:
                 if not (left and _unparsed(exc)):
                     raise
             else:
+                if params is not model_request_parameters:
+                    text = [part for part in response.parts if isinstance(part, TextPart)]
+                    response = replace(response, parts=text, finish_reason="error")
                 response = recovered(response, model_request_parameters)
                 if not is_failed(response):
                     break
             last = messages[-1]
-            if isinstance(last, ModelRequest):
+            if isinstance(last, ModelRequest) and model_request_parameters.output_tools:
+                note = REMINDER
+                if left == 1 and self.model_name.startswith("openai/gpt-oss"):
+                    note, params = LAST_TRY, _as_json(model_request_parameters)
                 # Added to the last request, not after it, so its instructions still apply.
-                parts = [*last.parts, UserPromptPart(REMINDER)]
+                parts = [*last.parts, UserPromptPart(note)]
                 asked = [*messages[:-1], replace(last, parts=parts)]
         return response
 

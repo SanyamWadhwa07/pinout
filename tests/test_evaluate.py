@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai.exceptions import ModelRateLimitError
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
@@ -303,12 +303,14 @@ async def test_d_closed_book_and_oracle_answer_from_what_each_is_given(
 
     def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         prompts.append(str(messages[-1].parts[-1].content))
-        args = {"answer": "40 mA.", "claims": [claim(40, "mA").model_dump()]}
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+        output = info.model_request_parameters.output_object
+        assert output and output.strict and not info.output_tools
+        return ModelResponse(parts=[TextPart(expected.model_dump_json())])
 
+    expected = Answer(answer="40 mA.", claims=[claim(40, "mA")])
     q = Question(id="b01", type="table", question="Max GPIO current?", answers=[ESP32])
     texts = {("esp32", 52): "Table 5-3 IOH 40 mA"}
-    _, d_pages = await system_d("dev", FunctionModel(model))(q, RunUsage())
+    d_answer, d_pages = await system_d("dev", FunctionModel(model))(q, RunUsage())
     _, closed_pages = await closed_book(FunctionModel(model))(q, RunUsage())
     _, oracle_pages = await oracle(texts, FunctionModel(model))(q, RunUsage())
 
@@ -317,5 +319,6 @@ async def test_d_closed_book_and_oracle_answer_from_what_each_is_given(
         "Max GPIO current?",
         "Max GPIO current?\n\n[esp32 page 52]\nTable 5-3 IOH 40 mA",
     ]
+    assert d_answer == expected
     assert d_pages == [("esp32", 52), ("esp32", 53)]
     assert closed_pages == [] and oracle_pages == [("esp32", 52)]

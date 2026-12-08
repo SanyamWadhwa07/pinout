@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pint
 from pydantic import BaseModel
-from pydantic_ai import Agent, BinaryContent, UsageLimits
+from pydantic_ai import Agent, BinaryContent, NativeOutput, UsageLimits
 from pydantic_ai.exceptions import ModelQuotaExceededError, ModelRateLimitError
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage
@@ -151,7 +151,9 @@ def stratified_subset(questions: list[Question], n: int, seed: int = 0) -> list[
 
 
 def answer_agent(model: Model, instructions: str = ANSWER_INSTRUCTIONS) -> Agent[None, Answer]:
-    return Agent(model, output_type=ANSWER_OUTPUT, instructions=instructions)
+    """One answer pass with no tools. It asks for strict JSON: gpt-oss-20b often calls a tool it
+    was not given, or none, and Groq rejects the reply."""
+    return Agent(model, output_type=NativeOutput(Answer, strict=True), instructions=instructions)
 
 
 async def run_system(
@@ -231,7 +233,10 @@ def system_a(index: TextIndex, model: Model) -> Callable[..., Awaitable[tuple[An
 def system_b(
     library: Library, index_dir: Path, model: Model
 ) -> Callable[..., Awaitable[tuple[Answer, list[Page]]]]:
-    agent = answer_agent(model)
+    # The vision models answer by tool call: Groq has strict JSON for gpt-oss only.
+    agent: Agent[None, Answer] = Agent(
+        model, output_type=ANSWER_OUTPUT, instructions=ANSWER_INSTRUCTIONS
+    )
 
     async def answer(q: Question, usage: RunUsage) -> tuple[Answer, list[Page]]:
         hits = library.search(q.question, k=B_PAGES)

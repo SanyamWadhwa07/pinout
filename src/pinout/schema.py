@@ -38,7 +38,7 @@ class Reading(BaseModel):
 class Claim(BaseModel):
     value: float = Field(description="The number exactly as printed on the page")
     unit: str
-    doc: str = Field(description="Datasheet id, as returned by search_pages")
+    doc: str = Field(description="Datasheet id, such as lm358")
     page: int = Field(description="1-based page number the value is printed on")
     quote: str = Field(description="The row or sentence the value comes from")
     column: Column = Field(
